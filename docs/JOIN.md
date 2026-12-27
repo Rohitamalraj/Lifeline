@@ -8,7 +8,7 @@ When your pool is short of cash, Lifeline deposits enough for people to keep wit
 
 ## What it costs
 
-Example for a $250,000 limit, using the demo's terms:
+Example for a $250,000 limit, using the desk's terms:
 
 | | Amount |
 |---|---|
@@ -20,14 +20,17 @@ Fees are prepaid. If they run out, help stops until someone calls `add_fees`. If
 
 ## What your pool needs
 
-- It was created by Blend's own pool factory.
-- Its borrowing cap (`max_util`) for the asset is at or below Lifeline's target, 92% in the demo. Otherwise new borrowers could take the help.
+- It was created by Blend's own pool factory, and you are its admin.
+- Its loans are at most 80% of their collateral.
+- Its borrowing cap (`max_util`) for the asset is at or below Lifeline's target, 92%. Otherwise new borrowers could take the help.
 - It lists 8 assets or fewer, each with a price in a second, independent feed.
 - Its insurance holds no bad debt, and less than 30% of it is waiting to leave.
 
 ## Steps
 
-1. Agree terms with the council, which calls `invite`.
-2. Call `join` with the same terms and your prepaid fees. This locks the safety deposit.
+In the app, the **Protect** page does all of this with buttons.
+
+1. Call `apply` on the joining desk with your pool and the limit you want. If the pool fits the rules, the desk invites it with standard terms. On testnet the limit is $1,000 to $100,000.
+2. Call `join` on Lifeline with the same terms and your prepaid fees. This locks the safety deposit.
 3. Wait twice the notice period. You're covered once `health` returns `0`.
 4. To leave, call `stop`, wait for the notice, then call `leave`. All of Lifeline's money must be back first.

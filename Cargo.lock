@@ -535,6 +535,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "demo-market"
+version = "0.1.0"
+dependencies = [
+ "demo-insurance",
+ "demo-oracle",
+ "demo-token",
+ "desk",
+ "lifeline",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "demo-oracle"
 version = "0.1.0"
 dependencies = [
@@ -593,6 +605,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "desk"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
 ]
 
 [[package]]

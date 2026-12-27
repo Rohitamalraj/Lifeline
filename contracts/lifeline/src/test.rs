@@ -263,9 +263,23 @@ fn anyone_can_call_help_with_no_signature() {
 
 #[test]
 fn one_signature_covers_the_whole_exit() {
+    ben_signs_for(100_000 * ONE);
+}
+
+/// People take everything out by asking for a little more than they have.
+/// Interest changes the exact balance between signing and landing, so what
+/// they sign can't depend on it.
+#[test]
+fn signing_for_everything_works_too() {
+    ben_signs_for(200_000 * ONE);
+}
+
+fn ben_signs_for(amount: i128) {
     let w = world();
     w.panic_starts();
-    let amount = 100_000 * ONE;
+    let at = w.pool.get_reserve(&w.usdc.address).config.index;
+    let saved = || w.pool.get_positions(&w.ben).supply.get(at).unwrap_or(0);
+    let before = saved();
     let ask = Request { request_type: WITHDRAW, address: w.usdc.address.clone(), amount };
     w.env.mock_auths(&[MockAuth {
         address: &w.ben,
@@ -282,7 +296,10 @@ fn one_signature_covers_the_whole_exit() {
         },
     }]);
     w.life.withdraw_with_help(&w.ben, &w.pool.address, &amount);
-    assert_eq!(w.has(&w.ben), 100_000);
+    // Shares are worth a little more than they cost, because of interest.
+    let worth = before * w.pool.get_reserve(&w.usdc.address).data.b_rate / 1_000_000_000_000;
+    assert_eq!(w.has(&w.ben), amount.min(worth) / ONE);
+    assert_eq!(saved() == 0, amount > worth);
 }
 
 #[test]
@@ -433,6 +450,27 @@ fn late_money_is_covered_by_the_safety_deposit_then_repaid() {
     let m = w.m();
     assert_eq!((m.principal, m.covered, m.pledge), (0, 0, 25_000 * ONE));
     w.books_balance();
+}
+
+/// Blend rounds in its own favour, so money that comes straight back can be a
+/// hair short. That isn't a loss, and must not end the pool's membership.
+#[test]
+fn rounding_is_not_a_loss() {
+    let w = world();
+    for _ in 0..5 {
+        w.panic_starts();
+        assert!(w.ben_leaves() > 0);
+        w.repay(300_000);
+        w.life.recover(&w.pool.address);
+        let m = w.m();
+        assert_eq!((m.principal, m.covered, m.pledge), (0, 0, 25_000 * ONE));
+        assert_eq!(w.health(), Health::Ok);
+        w.books_balance();
+        // Everyone goes back to where they started.
+        w.act(&w.asha, 0, &w.usdc.address, 90_000 * ONE);
+        w.act(&w.ben, 0, &w.usdc.address, 110_000 * ONE);
+        w.act(&w.dev, 4, &w.usdc.address, 290_000 * ONE);
+    }
 }
 
 /// XLM crashes, Dev's loan can't be covered, and Blend itself spreads the

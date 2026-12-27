@@ -23,6 +23,21 @@ export class Refused extends Error {
   }
 }
 
+/** It got into a ledger and failed there, so nothing moved. Usually someone else changed the same thing first. */
+export class Failed extends Error {}
+
+/** Anyone who can sign: a wallet extension, or a key made in the browser. */
+export interface Signer { publicKey(): string; signXdr(xdr: string): Promise<string> }
+
+export const fromKey = (k: Keypair): Signer => ({
+  publicKey: () => k.publicKey(),
+  async signXdr(xdr) {
+    const tx = TransactionBuilder.fromXDR(xdr, Networks.TESTNET)
+    tx.sign(k)
+    return tx.toXDR()
+  },
+})
+
 export interface Sent<T> { hash: string; value: T }
 
 function build(source: Account, ops: xdr.Operation[]) {
@@ -53,7 +68,7 @@ const simulate = (tx: Transaction) => patient(async () => {
 })
 
 /** Sign and send, then wait until it is in a ledger. Contract calls are simulated first. */
-async function submit<T>(who: Keypair, ops: xdr.Operation[], isCall: boolean): Promise<Sent<T>> {
+async function submit<T>(who: Keypair | Signer, ops: xdr.Operation[], isCall: boolean): Promise<Sent<T>> {
   const tx = build(await patient(() => server.getAccount(who.publicKey())), ops)
   let ready = tx
   if (isCall) {
@@ -61,7 +76,8 @@ async function submit<T>(who: Keypair, ops: xdr.Operation[], isCall: boolean): P
     if (rpc.Api.isSimulationError(sim)) throw new Refused(sim.error)
     ready = rpc.assembleTransaction(tx, sim).build()
   }
-  ready.sign(who)
+  if ('signXdr' in who) ready = TransactionBuilder.fromXDR(await who.signXdr(ready.toXDR()), Networks.TESTNET) as Transaction
+  else ready.sign(who)
   let sent = await server.sendTransaction(ready)
   // Sending the same signed transaction again is safe: it can only land once.
   for (let i = 1; sent.status === 'TRY_AGAIN_LATER' && i < 6; i++) {
@@ -72,14 +88,23 @@ async function submit<T>(who: Keypair, ops: xdr.Operation[], isCall: boolean): P
     throw new Error(`The network didn't accept the transaction (${sent.status}).`)
   }
   const done = await server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 700 })
+  if (done.status === rpc.Api.GetTransactionStatus.FAILED) throw new Failed(`Transaction ${sent.hash} failed.`)
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     throw new Error(`Transaction ${sent.hash} ended as ${done.status}.`)
   }
   return { hash: sent.hash, value: (done.returnValue ? scValToNative(done.returnValue) : null) as T }
 }
 
-export const send = <T>(who: Keypair, id: string, fn: string, args: xdr.ScVal[]) =>
-  submit<T>(who, [callOp(id, fn, args)], true)
+/** Call a contract. A failed transaction moved nothing, so it's safe to build a fresh one and try again. */
+export async function send<T>(who: Keypair | Signer, id: string, fn: string, args: xdr.ScVal[]): Promise<Sent<T>> {
+  for (let i = 1; ; i++) {
+    try { return await submit<T>(who, [callOp(id, fn, args)], true) } catch (e) {
+      if (!(e instanceof Failed) || i === 7) throw e
+      // Spread people out over several ledgers, or they collide again.
+      await wait(Math.random() * 3000 * Math.min(i, 4))
+    }
+  }
+}
 
 /** Ordinary (non-contract) operations, all in one transaction. */
 export const sendClassic = (who: Keypair, ops: xdr.Operation[]) => submit<null>(who, ops, false)

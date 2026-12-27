@@ -24,6 +24,8 @@ canvas, img, svg { display: block }
 .btn.white { background: #fff; color: #000 }
 .btn.white:hover { background: #000; color: #fff }
 
+.btn.line { box-shadow: inset 0 0 0 1px #fff } .btn.line:hover { background: #000 }
+
 /* Intro */
 .intro { position: fixed; inset: 0; z-index: 50; overflow: hidden }
 .intro > i { position: absolute; left: 0; right: 0; height: 50.2%; background: var(--blue) }
@@ -51,7 +53,8 @@ canvas, img, svg { display: block }
 .hero .wordmark { position: absolute; left: 1.6vw; top: 3vw }
 .hero .pool { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
 .pitch { position: absolute; left: var(--in); bottom: 3vw; width: min(21vw, 460px) }
-.pitch .btn { margin-top: 1.7em }
+.go { display: flex; flex-wrap: wrap; gap: 10px } a.btn { text-decoration: none }
+.pitch .go { margin-top: 1.7em }
 .reel { position: absolute; right: var(--in); bottom: 3vw; width: 23.7vw; aspect-ratio: 16/9; background: #000; z-index: 2 }
 .reel canvas { width: 100%; height: 100% }
 .play { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 72px; height: 72px; color: #fff; border: 1px solid #fffa; border-radius: 9px; background: #0005; backdrop-filter: blur(9px); display: grid; place-items: center }

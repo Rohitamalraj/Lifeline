@@ -6,22 +6,27 @@ It is for lending pool owners who want depositors to trust them, and for the peo
 
 > Testnet only. Not audited. The fund can lose money, and it can refuse to help.
 
-## Start a bank run in about two minutes
+## Use it
 
-You need Node 22.18 or newer. No wallet, no keys and no environment variables.
+You need Node 22.18 or newer. No keys and no environment variables.
 
 ```bash
 cd web && npm ci && npm run dev
 ```
 
-Open the address it prints and press **Start a bank run**. The page makes throwaway test accounts and builds two identical lending pools for you on Stellar testnet. Then you cause the panic:
+Open the address it prints, then press **Open the app**. Use a test account, which is made in your browser and comes with test money, or connect the [Freighter](https://www.freighter.app) wallet set to Testnet. Everyone shares the same pools and the same fund.
 
-1. Asha withdraws $90,000 from both pools. Both are now 98.9% lent out.
-2. Ben asks for $110,000. The pool without Lifeline refuses. In the other one, Lifeline adds about $178,261 and Ben is paid in full, with one signature.
-3. You fake a price, and Lifeline refuses to put more money in.
-4. A borrower repays, and the fund gets its money back.
+| You are | Page | What you can do |
+|---|---|---|
+| A saver or borrower | Pools | Save, withdraw, borrow and repay in Blend pools. If a covered pool runs short, your withdrawal brings Lifeline in. |
+| A backer | Fund | Put money into the emergency fund, earn its fees, give notice and take your money out. |
+| A pool owner | Protect | Open a Blend pool, put it under cover, add fees, freeze it, leave. A contract with fixed rules decides, not a person. |
+| Anyone | Any pool | Call for help when a pool is short, and send the fund's money home when it has recovered. |
+| Curious about real money | Checker | See if Blend's live pools on the main network would pass Lifeline's checks today, and what a rush would do to them. Read-only. |
 
-Every step links to its transaction.
+**To see it work in two minutes:** open Harbour, save $10,000, press **Make savers leave**, then withdraw. You are paid in full and the message says how much Lifeline added. Do the same in Summit, which has no Lifeline, and Blend refuses.
+
+The front page also has a guided bank run. It builds two private pools for you, empties both, and lets you fake a price to see Lifeline refuse.
 
 ## The problem
 
@@ -34,14 +39,15 @@ In April 2026, over $6 billion left Aave in a day after the KelpDAO hack. Severa
 | What | Command | Needs |
 |---|---|---|
 | Contract tests, against Blend's real pool code | `cargo test` | Rust |
-| The whole story on testnet, using the website's code, checked step by step (about 2 minutes) | `cd web && npm ci && npm run e2e` | Node 22.18+ |
+| Every action in the app on testnet, checked (about 2 minutes) | `cd web && npm ci && npm run e2e:app` | Node 22.18+ |
+| The front page's bank run on testnet, checked (about 2 minutes) | `cd web && npm ci && npm run e2e` | Node 22.18+ |
 | The same story from the terminal, deploying everything fresh (about 8 minutes) | `bash scripts/demo.sh` | Rust with `wasm32v1-none`, [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30.x, bash 4.4+, OpenSSL |
 
 `demo.sh` keeps its keys in `.demo-keys/` and never touches your own Stellar keys. It stops with an error if any step doesn't do what this README says.
 
 ## Proof on testnet
 
-Contract IDs and transaction links from a full run are in [docs/evidence.md](docs/evidence.md). The contracts the website uses are in [web/src/deployed.json](web/src/deployed.json).
+Contract IDs and transaction links from a full run are in [docs/evidence.md](docs/evidence.md). The app's contracts are in [web/src/market.json](web/src/market.json), and the front page's are in [web/src/deployed.json](web/src/deployed.json).
 
 ## How it works
 
@@ -60,6 +66,10 @@ Contract IDs and transaction links from a full run are in [docs/evidence.md](doc
 - **If it isn't paid back,** the sponsor's safety deposit pays first, then the fund.
 
 No function lets anyone move the fund's cash by hand, and the contract can't be upgraded.
+
+### Who lets pools in
+
+Lifeline has a council that invites pools and can stop new help. In the app, the council is a contract, [`contracts/desk`](contracts/desk/src/lib.rs), so nobody approves pools by hand. A pool's admin applies, and the desk checks the price feed, the borrowing cap and how much the pool lends against collateral. Everyone gets the same terms. Memberships end after two days on testnet, so the eight places free up.
 
 ## When it refuses, and why
 
@@ -91,16 +101,17 @@ In crypto, [Exeunt](https://github.com/0xanhbuilder/exeunt) and [Selio](https://
 | Blend's pool and pool factory: the published, unmodified files in `vendor/blend` | USDC and XLM are test tokens |
 | Every transaction, on Stellar testnet | Both price feeds, so you can fake a price |
 | All of Lifeline's rules | The pool's insurance contract |
-| | Notice periods are seconds. Real ones would be days. |
+| The main-network numbers in the checker | The other savers and borrowers in each pool |
+| | Notice periods are minutes in the app and seconds in the bank run. Real ones would be days. |
 
-[`contracts/demo-stage`](contracts/demo-stage/src/lib.rs) builds each visitor's pools and plays the council, the sponsor and the fund's depositor. It is only for the website.
+[`contracts/demo-market`](contracts/demo-market/src/lib.rs) runs the app's faucet and plays the crowd in its pools. [`contracts/demo-stage`](contracts/demo-stage/src/lib.rs) does the same for the front page's bank run. Neither is part of the product.
 
 ## Known limits
 
 - **The fund can lose money.** In our worst-case test, XLM halves, a borrower's whole loan goes unpaid and the pool's insurance is empty. Lifeline had put in $179,544. After the $25,000 safety deposit, the fund fell from about $500,000 to $359,819. The test is `a_real_loss_hits_the_safety_deposit_first`.
 - **It can't save everyone.** One big panic, or several at once, can use up the fund. Knowing that help is limited could make some people rush.
-- **The council is trusted.** It picks the members, and a bad council could invite a bad pool. It can't move money.
-- **It may refuse pools that are live today.** On 1 November, 44.5% of the insurance of Blend's main pool was [waiting to leave](https://whalehub.io/blog/blend-pools-stellar). Our limit is 30%.
+- **The joining rules can be fooled.** The desk checks what a contract can see. A bad pool could still pass, and the safety deposit covers only a tenth of its limit. The council can't move money.
+- **It may refuse pools that are live today.** Several of Blend's older pools are on ice or frozen, and Lifeline would turn those away. The app's checker shows today's state.
 - **Stellar's need is smaller than Ethereum's today.** The biggest freezes happened on Ethereum.
 - **Someone has to call it.** Users do when they withdraw. Deposits used as collateral can't use `withdraw_with_help`.
 - **Bugs can't be patched,** because there are no upgrades. It needs an audit before real money.
@@ -108,9 +119,9 @@ In crypto, [Exeunt](https://github.com/0xanhbuilder/exeunt) and [Selio](https://
 
 ## Tests
 
-`cargo test` runs 22 tests against Blend's compiled pool and factory. They cover the main story, signatures, every refusal above, faked prices, late money, a real write-off, a rigged share price, and 40 random panics where the books must match the cash after every step.
+`cargo test` runs 30 tests against Blend's compiled pool and factory. They cover the main story, signatures, every refusal above, faked prices, late money, a real write-off, a rigged share price, and 40 random panics where the books must match the cash after every step. The app's market and joining desk are tested together with Lifeline.
 
-Not tested yet: several member pools in trouble at once, Blend's real insurance contract, and real price feeds.
+Not tested yet: signing with Freighter in an automated test, several member pools in trouble at once, Blend's real insurance contract, and real price feeds.
 
 ## More
 

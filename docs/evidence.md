@@ -1,22 +1,22 @@
 # Testnet evidence
 
-Written by `scripts/demo.sh` on 2026-12-27T17:48:19Z.
+Written by `scripts/demo.sh` on 2026-12-27T20:36:32Z.
 
 | Contract | Link |
 |---|---|
-| Lifeline | https://stellar.expert/explorer/testnet/contract/CB5NOQ7D4NLCCXQ5KOLOAM5QHHOAOY3IIGG7BQSFZZJNZQCQUKQIDQ3N |
-| Pool with Lifeline (Blend code) | https://stellar.expert/explorer/testnet/contract/CCL4NPB6K6MSNKVMM3L4TKXFEYPMBAAMLMPVJWLVAVZF6VAUF4ESRXUO |
-| Pool without Lifeline (Blend code) | https://stellar.expert/explorer/testnet/contract/CDWKB37CPYRBRYSFVZPQCZTBUNG43U37T6BDLDDB2FAI72OK7NO6RUQO |
-| Pool factory (Blend code) | https://stellar.expert/explorer/testnet/contract/CDSELDJUWOL5MNNVNX4V3KFRWLNTFUXCUBGKMGHLXXM7F5NZBUGWCGOV |
-| Test USDC | https://stellar.expert/explorer/testnet/contract/CB4OWWXGRVG4CZ3BVJPQIIIBG7P2YXPY2J4OPJVPPQEGSFQGZ4RFXUDD |
+| Lifeline | https://stellar.expert/explorer/testnet/contract/CAVLQHPCSFQIO4LX3YW46I3HQOQ6M3NZ6I52NDR7B4NAAX3X7EYEPDTH |
+| Pool with Lifeline (Blend code) | https://stellar.expert/explorer/testnet/contract/CBNST6KWC6STLI56Y2W6LOEYQDGGXLI7TKWU3LRUT72I6HNL5XQQEJXT |
+| Pool without Lifeline (Blend code) | https://stellar.expert/explorer/testnet/contract/CD3VCQYQ3Z4G4BZQJRCZI74NFIISDC5IJCFLVNA4PHN5EEOXYU3OCWMU |
+| Pool factory (Blend code) | https://stellar.expert/explorer/testnet/contract/CCRGPNUWGQ2KEYWMB3VVPOWIWI7CN5DLQWDOWJ577BFK44WQN66FY3NB |
+| Test USDC | https://stellar.expert/explorer/testnet/contract/CDBB6WX2YHOKCDF7KIEBTTFORRP7LFHNSF7D3ZH2C73QSSGTGRBRKUG6 |
 
 | Step | Transaction |
 |---|---|
-| The pool joins Lifeline | https://stellar.expert/explorer/testnet/tx/eaaf4f91101f21515ceca82a22a649ccc15ff011be15678715d8ecd58c3e1ced |
-| **Ben withdraws 110,000 with help** (Lifeline added 178260.99) | https://stellar.expert/explorer/testnet/tx/833b81a5c627921203d3119c467e347a58b622c7caeca21218d8b356b423b6d7 |
-| The price is faked | https://stellar.expert/explorer/testnet/tx/0f0b8b565c296fdfd09ff60cefe023e8e8f9dee27d1b209a5440c892cbd5c595 |
-| Dev repays 300,000 | https://stellar.expert/explorer/testnet/tx/694c1ed9eb6cbad875b68e4484a1232be8a3c91765d6b2868e580138046f7fd3 |
-| The money comes home (178261.05) | https://stellar.expert/explorer/testnet/tx/c73eea80c0dc893682d127d96f12d8c978e04b87c3070e8c799d4f5368a9cf0b |
+| The pool joins Lifeline | https://stellar.expert/explorer/testnet/tx/c844bfa5b609fc92b7d8575fd903eb61ebb354382db12c5254191ac6955a187c |
+| **Ben withdraws 110,000 with help** (Lifeline added 178260.96) | https://stellar.expert/explorer/testnet/tx/c83cdd32b3d41868e028c0ad5fccfae52669ac0ffa91eaaf40c12a25da40e79d |
+| The price is faked | https://stellar.expert/explorer/testnet/tx/d07e4a94209698cf8f17f2ee2ab5500842cf26cb9186ec97d645e142e9f2c61f |
+| Dev repays 300,000 | https://stellar.expert/explorer/testnet/tx/333b6d869f5f6eb3d19a3cf152ee32718770075b00ad82e0a01633c101f6b19e |
+| The money comes home (178261.00) | https://stellar.expert/explorer/testnet/tx/7e9c592604776064c6503c98ec8ecaf67799ee2c3e96403a594ed774294f8f57 |
 
 Refused withdrawals have no transaction: the network rejects them when they are
 simulated, so nothing is sent.

@@ -31,6 +31,8 @@ const MAX_SHARE_BPS: i128 = 5_000;
 const MIN_PLEDGE_BPS: i128 = 1_000;
 /// Stop helping when 30% of a pool's insurers have asked to leave.
 const MAX_INSURERS_LEAVING: i128 = 3_000_000;
+/// Smallest units Blend's rounding can cost us on the way in and out.
+const ROUNDING: i128 = 2;
 /// Stops the first depositor from distorting the share price.
 const EXTRA_SHARES: i128 = 1_000;
 
@@ -423,10 +425,13 @@ impl Lifeline {
             .supply
             .get(r.config.index)
             .unwrap_or(0);
-        let amount = amount.min(r.value_of(theirs));
-        need(&env, amount > 0, Error::NothingToTake);
-        let added = add_cash(&env, &pool, &mut m, amount);
+        let real = amount.min(r.value_of(theirs));
+        need(&env, real > 0, Error::NothingToTake);
+        let added = add_cash(&env, &pool, &mut m, real);
         save(&env, &pool, &m);
+        // Pass on the amount they signed for, not `real`. That one grows with
+        // interest every second, so their signature would no longer match.
+        // Blend stops at their real balance by itself.
         let ask = Request { request_type: WITHDRAW, address: config(&env).cash, amount };
         PoolClient::new(&env, &pool).submit(&user, &user, &user, &vec![&env, ask]);
         added
@@ -462,6 +467,10 @@ impl Lifeline {
         m.covered -= to_sponsor;
         m.pledge += to_sponsor;
         add_idle(&env, got - to_sponsor);
+        if m.pool_shares == 0 && m.principal <= ROUNDING {
+            // Blend rounds in its own favour. That isn't a loss.
+            m.principal = 0;
+        }
         if m.pool_shares == 0 && m.principal > 0 {
             // The pool lost money. The safety deposit pays what it can.
             use_pledge(&env, &pool, &mut m);
@@ -479,7 +488,7 @@ impl Lifeline {
     pub fn take_pledge(env: Env, pool: Address) -> i128 {
         let mut m = member(&env, &pool);
         settle_fees(&env, &mut m);
-        let lost = reserve(&env, &pool).value_of(m.pool_shares) + 2 < m.principal;
+        let lost = reserve(&env, &pool).value_of(m.pool_shares) + ROUNDING < m.principal;
         need(&env, overdue(&env, &m) || lost, Error::TooEarly);
         let paid = use_pledge(&env, &pool, &mut m);
         need(&env, paid > 0, Error::NothingToTake);

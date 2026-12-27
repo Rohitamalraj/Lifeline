@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 import { useRef, useState } from 'react'
 import { useBankRun } from '../useBankRun.ts'
 import { Mark } from './Mark.tsx'
@@ -22,7 +23,7 @@ const ROWS = [
   { title: 'Ready in advance', lead: 'The money is there before the panic.', text: "In April 2026, fourteen teams had to organise Aave's rescue after the damage was done. A pool joins Lifeline first.", art: 'mark' },
   { title: 'One signature', lead: 'Top-up and withdrawal are one transaction.', text: 'Lifeline fills the gap, then the pool pays the person leaving. If either part fails, nothing moves.', art: 'sign' },
   { title: 'Eight reasons to say no', lead: 'Checks run before every top-up.', text: 'They cover bad debt, fleeing insurers, frozen pools, late repayments and prices that disagree. They are warning signs, not proof that a pool is healthy.', art: 'eight' },
-  { title: 'Nobody holds the keys', lead: "No one can move the fund's cash by hand.", text: 'A council chooses which pools may join and can stop new help. It can never send money or make an exception.', art: 'ring' },
+  { title: 'Nobody holds the keys', lead: "No one can move the fund's cash by hand.", text: 'In the app, a contract with fixed rules decides which pools may join. It can never send money or make an exception.', art: 'ring' },
   { title: 'Honest about losses', lead: 'The fund can lose money.', text: 'In our worst-case test, a whole loan goes unpaid and the fund falls from about $500,000 to $359,819. The test is in the repo.', art: 'loss' },
 ]
 
@@ -30,8 +31,8 @@ const FAQ = [
   ['Does Lifeline guarantee that I can withdraw?', 'No.', 'Each pool has a limit, the checks can refuse, and the fund can run out. It gives you a better chance of leaving on a bad day.'],
   ["Isn't this just another deposit in the pool?", 'Yes, and that is why no pool has to change.', "What's new is that the money is promised in advance, arrives by fixed rules, and is backed by the sponsor's safety deposit."],
   ['What stops someone from faking a price to drain it?', 'A second price feed.', 'If the two feeds disagree by more than the agreed gap, Lifeline adds nothing. You can try this in the run above.'],
-  ['Who do I have to trust?', 'The council.', 'It picks the member pools, and a bad council could invite a bad pool. Notice periods, safety deposits and a cap of half the fund per pool limit the damage.'],
-  ['Can I use it with real money?', 'Not yet.', "It runs on Stellar testnet only and hasn't been audited."],
+  ['Who do I have to trust?', 'The joining rules.', 'In the app, a contract checks every pool that applies. Nobody approves pools by hand, but a bad pool could still pass. Notice periods, safety deposits and a cap of half the fund per pool limit the damage.'],
+  ['Can I use it with real money?', 'Not yet.', "It runs on Stellar testnet only and hasn't been audited. In the app you can use all of it with test money, and check Blend's real pools without moving anything."],
 ]
 
 export function Site() {
@@ -55,7 +56,7 @@ export function Site() {
       <nav className="nav" aria-label="Main">
         <a href="#about" onClick={link('#about')}>About</a><a href="#run" onClick={link('#run')}>The run</a>
         <a className="logo" href="#top" onClick={link('#top')}>Lifeline</a>
-        <a href="#how" onClick={link('#how')}>How</a><a href="#faq" onClick={link('#faq')}>Questions</a>
+        <Link href="/app/check">Live pools</Link><Link href="/app">Open app</Link>
       </nav>
 
       <main className="paper">
@@ -66,7 +67,7 @@ export function Site() {
               <Scene shot="hero" className="pool" label="A concrete pool of money. Coins leave until it runs low, then a life ring lands and coins fill it again" />
               <div className="pitch">
                 <p>The shared emergency fund that keeps withdrawals open when a lending pool runs short of cash.</p>
-                <button className="btn" onClick={begin}>Start a bank run</button>
+                <div className="go"><Link className="btn" href="/app">Open the app</Link><button className="btn white" onClick={begin}>Start a bank run</button></div>
               </div>
             </div>
             <div className="reel"><Reel /></div>
@@ -142,7 +143,7 @@ export function Site() {
           <div data-foot>
             <h2>Ready to cause a panic? Start your own bank run.</h2>
             <p>You get two lending pools on Stellar testnet, with play money and five test accounts. Empty one, then watch what happens to the other.</p>
-            <button className="btn white" onClick={begin}>Start a bank run</button>
+            <div className="go"><Link className="btn white" href="/app">Open the app</Link><button className="btn line" onClick={begin}>Start a bank run</button></div>
           </div>
         </div>
         <p className="wordmark" data-foot><span>Lifeline<sup>testnet</sup></span></p>
