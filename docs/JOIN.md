@@ -1,0 +1,33 @@
+# Protect your pool
+
+For people who run a lending pool on Blend. Lifeline is on testnet only and hasn't been audited, so treat this as a description of the terms, not an offer.
+
+## What you get
+
+When your pool is short of cash, Lifeline deposits enough for people to keep withdrawing, up to your limit. Your pool's contract doesn't change.
+
+## What it costs
+
+Example for a $250,000 limit, using the demo's terms:
+
+| | Amount |
+|---|---|
+| Safety deposit, locked while you're a member | $25,000 |
+| Yearly fee on the limit | 1%, or $2,500 |
+| Extra yearly fee on money in use | 5% |
+
+Fees are prepaid. If they run out, help stops until someone calls `add_fees`. If Lifeline's money isn't back within the agreed term, your safety deposit repays the fund. If your pool pays later, you get it back.
+
+## What your pool needs
+
+- It was created by Blend's own pool factory.
+- Its borrowing cap (`max_util`) for the asset is at or below Lifeline's target, 92% in the demo. Otherwise new borrowers could take the help.
+- It lists 8 assets or fewer, each with a price in a second, independent feed.
+- Its insurance holds no bad debt, and less than 30% of it is waiting to leave.
+
+## Steps
+
+1. Agree terms with the council, which calls `invite`.
+2. Call `join` with the same terms and your prepaid fees. This locks the safety deposit.
+3. Wait twice the notice period. You're covered once `health` returns `0`.
+4. To leave, call `stop`, wait for the notice, then call `leave`. All of Lifeline's money must be back first.

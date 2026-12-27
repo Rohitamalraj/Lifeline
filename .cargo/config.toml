@@ -1,0 +1,4 @@
+# Windows (GNU toolchain) only: without this the linker tries to export every
+# symbol from the test DLLs and stops at the 65,535 limit.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-arg=-Wl,--exclude-all-symbols"]
