@@ -6,3 +6,6 @@ test_snapshots/
 .env.local
 .stellar/
 .demo-keys/
+.next/
+next-env.d.ts
+*.tsbuildinfo
