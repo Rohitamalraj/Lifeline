@@ -14,13 +14,13 @@ const Words = ({ children }: { children: string }) =>
   <>{children.split(' ').map((w, i) => <span className="w" key={i}>{w} </span>)}</>
 
 const STEPS = [
-  { word: 'Join', shot: 'join', title: 'Agree on help before anyone needs it.', text: "A pool's sponsor locks a safety deposit and prepays a small yearly fee. New members wait before they can get help, so the fund's depositors can leave first if they dislike a pool." },
-  { word: 'Help', shot: 'help', title: 'Fill the gap in the same transaction.', text: 'Help starts when a pool is 95% lent out and brings it back to 92%. Anyone can trigger it. The person leaving signs once.' },
-  { word: 'Repay', shot: 'repay', title: 'Bring the money home with interest.', text: "When borrowers repay, anyone can send the money back to the fund. If a pool never pays, its sponsor's safety deposit goes first. After that, the fund takes the loss." },
+  { word: 'Cover', shot: 'join', title: 'Get cover before anyone needs it.', text: "A saver covers their own savings for a small fee, or a pool's owner covers everyone and locks a safety deposit. Cover takes a while to start, so nobody can buy it in the middle of a panic." },
+  { word: 'Help', shot: 'help', title: 'Fill the gap in the same transaction.', text: "When the pool can't pay you, Lifeline adds what's missing and the pool pays you in full, up to your cover. You sign once." },
+  { word: 'Repay', shot: 'repay', title: 'Bring the money home with interest.', text: "When borrowers repay, anyone can send the money back to the fund. If a pool never pays, its owner's safety deposit goes first, where there is one. After that, the fund takes the loss." },
 ] as const
 
 const ROWS = [
-  { title: 'Ready in advance', lead: 'The money is there before the panic.', text: "In April 2026, fourteen teams had to organise Aave's rescue after the damage was done. A pool joins Lifeline first.", art: 'mark' },
+  { title: 'Ready in advance', lead: 'The money is there before the panic.', text: "In April 2026, fourteen teams had to organise Aave's rescue after the damage was done. Lifeline sets the cash aside first.", art: 'mark' },
   { title: 'One signature', lead: 'Top-up and withdrawal are one transaction.', text: 'Lifeline fills the gap, then the pool pays the person leaving. If either part fails, nothing moves.', art: 'sign' },
   { title: 'Eight reasons to say no', lead: 'Checks run before every top-up.', text: 'They cover bad debt, fleeing insurers, frozen pools, late repayments and prices that disagree. They are warning signs, not proof that a pool is healthy.', art: 'eight' },
   { title: 'Nobody holds the keys', lead: "No one can move the fund's cash by hand.", text: 'In the app, a contract with fixed rules decides which pools may join. It can never send money or make an exception.', art: 'ring' },
@@ -28,9 +28,10 @@ const ROWS = [
 ]
 
 const FAQ = [
-  ['Does Lifeline guarantee that I can withdraw?', 'No.', 'Each pool has a limit, the checks can refuse, and the fund can run out. It gives you a better chance of leaving on a bad day.'],
-  ["Isn't this just another deposit in the pool?", 'Yes, and that is why no pool has to change.', "What's new is that the money is promised in advance, arrives by fixed rules, and is backed by the sponsor's safety deposit."],
-  ['What stops someone from faking a price to drain it?', 'A second price feed.', 'If the two feeds disagree by more than the agreed gap, Lifeline adds nothing. You can try this in the run above.'],
+  ['Does Lifeline guarantee that I can withdraw?', 'No.', 'The fund sets cash aside for the cover you buy, up to the amount you choose. The safety checks can still refuse, for example when a price looks faked or the pool has bad debt.'],
+  ['Who pays for it?', 'Savers, or the owner of the pool.', 'In the app, covering $10,000 for a week costs $3.84. An owner can cover everyone instead. The people who put money in the fund earn those fees.'],
+  ["Isn't this just another deposit in the pool?", 'Yes, and that is why no pool has to change.', "What's new is that the money is promised in advance, arrives by fixed rules, and nobody can use it for anything else."],
+  ['What stops someone from faking a price to drain it?', 'A second look at the price.', "Lifeline compares the pool's prices with Reflector, a price feed on Stellar. If they disagree by more than the agreed gap, it adds nothing. You can try this in the run above."],
   ['Who do I have to trust?', 'The joining rules.', 'In the app, a contract checks every pool that applies. Nobody approves pools by hand, but a bad pool could still pass. Notice periods, safety deposits and a cap of half the fund per pool limit the damage.'],
   ['Can I use it with real money?', 'Not yet.', "It runs on Stellar testnet only and hasn't been audited. In the app you can use all of it with test money, and check Blend's real pools without moving anything."],
 ]
@@ -66,7 +67,7 @@ export function Site() {
               <h1 className="wordmark"><span>Lifeline<sup>testnet</sup></span></h1>
               <Scene shot="hero" className="pool" label="A concrete pool of money. Coins leave until it runs low, then a life ring lands and coins fill it again" />
               <div className="pitch">
-                <p>The shared emergency fund that keeps withdrawals open when a lending pool runs short of cash.</p>
+                <p>Cover your savings in a lending pool, and take them out even when the pool runs out of cash.</p>
                 <div className="go"><Link className="btn" href="/app">Open the app</Link><button className="btn white" onClick={begin}>Start a bank run</button></div>
               </div>
             </div>
@@ -77,7 +78,7 @@ export function Site() {
         <section className="about" id="about">
           <h2 className="label">About</h2>
           <div>
-            <p className="lead" data-words><Words>Lifeline is a shared fund on Stellar that lending pools join before a crisis. When a pool runs short of cash, it steps in so people can still take their money out.</Words></p>
+            <p className="lead" data-words><Words>Lifeline is a shared emergency fund on Stellar. Savers pay a little to be covered before a crisis. When a pool runs short of cash, the fund steps in so they can still take their money out.</Words></p>
             <ul data-words>
               {['Help arrives in the same transaction', 'Fixed rules decide, not a vote', 'Works with Blend pools as they are', 'Paid back when borrowers repay'].map((t) => <li key={t}><Words>{t}</Words></li>)}
             </ul>
@@ -149,7 +150,7 @@ export function Site() {
         <p className="wordmark" data-foot><span>Lifeline<sup>testnet</sup></span></p>
         <div className="legal">
           <p>MIT license | Testnet only. Not audited.</p>
-          <p><a href="https://github.com/blend-capital/blend-contracts-v2">Pools by Blend</a><a href={REPO}>Source code</a></p>
+          <p><Link href="/judge">Check our claims</Link><a href="https://github.com/blend-capital/blend-contracts-v2">Pools by Blend</a><a href={REPO}>Source code</a></p>
         </div>
       </footer>
     </div>

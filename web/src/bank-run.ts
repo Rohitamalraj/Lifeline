@@ -1,7 +1,7 @@
 // The bank run: everything the website does on testnet, with no UI code.
 // `npm run e2e` runs this same file against testnet.
 import { Keypair, Operation, nativeToScVal } from '@stellar/stellar-sdk'
-import { addr, bool, i128, list, read, send, sendClassic, server, type Sent } from './chain.ts'
+import { addr, bool, i128, list, read, send, sendClassic, fund, type Sent } from './chain.ts'
 
 export const ONE = 10_000_000n
 const ONE_12 = 1_000_000_000_000n
@@ -58,11 +58,14 @@ export const SETUP_STEPS = [
   'Waiting for the membership to start',
 ] as const
 
-/** Build a private world. `onStep` gets the index of the step that is starting. */
-export async function setUp(stage: string, k: Keys, onStep: (i: number) => void): Promise<Run> {
+/**
+ * Build a private world. `onStep` gets the index of the step that is starting.
+ * With `ownCover` the second pool's owner does nothing, and savers can buy cover.
+ */
+export async function setUp(stage: string, k: Keys, onStep: (i: number) => void, ownCover = false): Promise<Run> {
   const owner = addr(k.owner.publicKey())
   onStep(0)
-  await server.fundAddress(k.owner.publicKey())
+  await fund(k.owner.publicKey())
   // One transaction creates everyone else, so Friendbot is only asked once.
   await sendClassic(k.owner, PEOPLE.map((p) =>
     Operation.createAccount({ destination: k[p].publicKey(), startingBalance: '100' })))
@@ -77,7 +80,7 @@ export async function setUp(stage: string, k: Keys, onStep: (i: number) => void)
     send(k[p], stage, 'save_in_both', [owner, addr(k[p].publicKey()), i128(SAVINGS[p])])
   // allSettled, so a failure can't leave the others running unnoticed.
   const all = await Promise.allSettled([
-    send(k.owner, stage, 'join', [owner]), saver('asha'), saver('ben'), saver('chen'),
+    send(k.owner, stage, ownCover ? 'open' : 'join', [owner]), saver('asha'), saver('ben'), saver('chen'),
   ])
   for (const r of all) if (r.status === 'rejected') throw r.reason
   onStep(5)

@@ -19,7 +19,8 @@ const DAY_LEDGERS: u32 = 17_280;
 /// What the crowd puts in and borrows when a pool opens. 85% is lent out.
 const CROWD_SAVES: i128 = 500_000 * ONE;
 const CROWD_BORROWS: i128 = 425_000 * ONE;
-const CROWD_COLLATERAL: i128 = 5_000_000 * ONE;
+/// Plenty, because the price of XLM is real and moves.
+const CROWD_COLLATERAL: i128 = 15_000_000 * ONE;
 /// A rush leaves about this many basis points of the pool in cash.
 const RUSH_LEAVES: i128 = 100;
 const CALM_LENT: i128 = 8_500;
@@ -207,7 +208,7 @@ impl DemoMarket {
     }
 
     /// Everything the app shows:
-    /// [time, notice, fund, pools, person, number of pools]. See `web/src/market.ts`.
+    /// [time, notice, fund, pools, person, number of pools, cash promised to savers]. See `web/src/market.ts`.
     /// Shows the first three pools, every member, the newest few, and `who`'s own.
     /// Returns `most` pools after `skip`. A call that reads them all would go
     /// over the network's memory limit.
@@ -251,6 +252,7 @@ impl DemoMarket {
         for i in places.iter().skip(skip as usize).take(most as usize) {
             let Some(l) = env.storage().persistent().get::<_, Listing>(&Key::Listing(i)) else { continue };
             let one: Vec<Val> = vec![&env, l.pool.to_val()];
+            let mine: Vec<Val> = vec![&env, who.to_val(), l.pool.to_val()];
             let blend = PoolClient::new(&env, &l.pool);
             pools.push_back(
                 vec![
@@ -263,6 +265,7 @@ impl DemoMarket {
                     maybe(&lifeline, "get_member", one.clone()),
                     maybe(&lifeline, "health", one.clone()),
                     maybe(&desk, "until", one),
+                    ask(&lifeline, "get_cover", mine),
                 ]
                 .to_val(),
             );
@@ -283,6 +286,7 @@ impl DemoMarket {
             ]
             .to_val(),
             places.len().into_val(&env),
+            ask(&lifeline, "promised", vec![&env]),
         ]
     }
 

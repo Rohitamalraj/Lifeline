@@ -71,6 +71,8 @@ fn world() -> World {
         min_limit: 1_000 * ONE,
         max_limit: 100_000 * ONE,
         stay_secs: STAY,
+        open_limit: 400_000 * ONE,
+        min_saved: 100_000 * ONE,
     };
     let desk = DeskClient::new(&env, &env.register(Desk, (rules,)));
     let life = LifelineClient::new(
@@ -209,6 +211,41 @@ fn the_desk_only_admits_pools_that_fit_its_rules() {
     assert_eq!(w.life.get_member(&pool.address).stage, Stage::Invited);
 }
 
+/// Nobody asked the pool's owner. A visitor opens it, buys cover and gets out.
+#[test]
+fn a_visitor_can_open_a_pool_to_savers_and_cover_themselves() {
+    let w = world();
+    let pool = w.pool(&w.person());
+    let (ben, amy) = (w.person(), w.person());
+    let empty = w.market.create(&ben, &String::from_str(&w.env, "Empty"));
+    refused!(w.desk.try_offer(&ben, &empty), DeskError::TooSmall);
+    w.desk.offer(&ben, &pool.address);
+    assert_eq!(w.life.get_member(&pool.address).stage, Stage::Open);
+    for p in [&ben, &amy] {
+        assert!(w.act(p, &pool, SUPPLY, 20_000));
+    }
+    w.life.cover(&ben, &pool.address, &(20_000 * ONE), &(7 * 86_400));
+    w.pass(NOTICE / 5);
+    w.market.rush(&pool.address);
+    refused!(
+        w.life.try_withdraw_with_help(&amy, &pool.address, &(20_000 * ONE)),
+        lifeline::Error::NotCovered
+    );
+    assert!(w.life.withdraw_with_help(&ben, &pool.address, &(30_000 * ONE)) > 0);
+    // 2% a year on $20,000 for a week is $7.67.
+    assert!(w.usdc.balance(&ben) > 24_992 * ONE);
+    w.market.calm(&pool.address, &w.life.address);
+    w.life.recover(&pool.address);
+    assert_eq!(w.life.get_member(&pool.address).principal, 0);
+    // It runs out like any other place, once the cover sold has ended.
+    w.pass(STAY);
+    w.desk.close(&pool.address);
+    w.pass(7 * 86_400);
+    w.life.end_cover(&ben, &pool.address);
+    w.life.leave(&pool.address);
+    assert_eq!(w.life.list_members().len(), 0);
+}
+
 #[test]
 fn membership_runs_out_and_the_sponsor_gets_the_deposit_back() {
     let w = world();
@@ -261,7 +298,7 @@ fn one_read_shows_members_and_other_pools() {
         w.market.create(&owner, &String::from_str(&w.env, "More"));
     }
     let v = w.market.look(&w.life.address, &w.desk.address, &owner, &0, &30);
-    assert_eq!(v.len(), 6);
+    assert_eq!(v.len(), 7);
     let pools: soroban_sdk::Vec<soroban_sdk::Vec<soroban_sdk::Val>> = v.get_unchecked(3).into_val(&w.env);
     assert_eq!(pools.len(), 7, "the first three and the newest four");
     // Pages add up to the same list.

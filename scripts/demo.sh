@@ -25,7 +25,7 @@ usd()  { echo "${1}0000000"; }
 show() { awk -v n="$1" 'BEGIN { printf "%.2f", n / 10000000 }'; }
 # The public testnet node is sometimes too busy to answer. `patient` tries again,
 # but only if the log shows nothing was sent, so no step can happen twice.
-BUSY='queue full|retry later|429|502|503|504|timed? ?out|connection|error sending request'
+BUSY='Account not found|queue full|retry later|429|502|503|504|timed? ?out|connection|error sending request'
 patient() { local log=$1 try; shift
   for try in 1 2 3 4 5 6; do
     if "$@" 2>"$log"; then return 0; fi
@@ -62,7 +62,13 @@ ls $WASM/*.wasm
 
 say "2. Fresh demo accounts"
 new_key() { stellar keys generate "$1" --network $NET --fund --overwrite >/dev/null 2>"$TMP/log.$1" || { cat "$TMP/log.$1" >&2; return 1; }
-  stellar keys address "$1" | tr -d '\r' >"$TMP/addr.$1"; }
+  stellar keys address "$1" | tr -d '\r' >"$TMP/addr.$1"
+  # Friendbot sometimes drops a request. Make sure the account is really there.
+  local try; for try in 1 2 3 4 5 6; do
+    curl -sfo /dev/null "https://horizon-testnet.stellar.org/accounts/$(addr "$1")" && return 0
+    sleep $((try * 2)); stellar keys fund "$1" --network $NET >/dev/null 2>&1
+  done
+  echo "Friendbot didn't fund $1." >&2; return 1; }
 for p in $PEOPLE; do bg "key.$p" new_key "$p"; done; join
 BOSS=$(addr council)
 

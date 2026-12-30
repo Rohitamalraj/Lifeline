@@ -20,7 +20,8 @@ const NOTICE: u64 = 5;
 const FUND: i128 = 500_000 * ONE;
 const PLEDGE: i128 = 25_000 * ONE;
 const FEES: i128 = 10_000 * ONE;
-const XLM_PRICE: i128 = 3_000_000;
+/// Reflector's prices have 14 decimals.
+const DECIMALS: u32 = 14;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -40,6 +41,9 @@ pub struct Parts {
     pub xlm: Address,
     pub factory: Address,
     pub insurance: Address,
+    /// Real prices, from Reflector. The pools' own feed follows it, until the
+    /// visitor fakes a price. Lifeline compares the two.
+    pub real_feed: Address,
     pub oracle_wasm: BytesN<32>,
     pub lifeline_wasm: BytesN<32>,
 }
@@ -71,7 +75,7 @@ impl DemoStage {
         env.storage().instance().set(&Key::Parts, &parts);
     }
 
-    /// Step 1: two price feeds and a Lifeline.
+    /// Step 1: a price feed that can be faked, and a Lifeline.
     pub fn begin(env: Env, owner: Address) -> Run {
         owner.require_auth();
         let key = Key::Run(owner.clone());
@@ -85,14 +89,9 @@ impl DemoStage {
                 .with_current_contract(salt(&env, &owner, n))
                 .deploy_contract(ContractExecutable::Wasm(wasm.clone()), args)
         };
-        let oracle_args: Vec<Val> = (me.clone(), 7u32).into_val(&env);
-        let feed = make(0, &p.oracle_wasm, oracle_args.clone());
-        let second_feed = make(1, &p.oracle_wasm, oracle_args);
-        for f in [&feed, &second_feed] {
-            let f = OracleClient::new(&env, f);
-            f.set_price(&p.usdc, &ONE);
-            f.set_price(&p.xlm, &XLM_PRICE);
-        }
+        let feed = make(0, &p.oracle_wasm, (me.clone(), DECIMALS).into_val(&env));
+        OracleClient::new(&env, &feed).follow(&p.real_feed);
+        let second_feed = p.real_feed;
         let lifeline =
             make(2, &p.lifeline_wasm, (me, p.usdc, p.factory, NOTICE).into_val(&env));
         let run = Run { feed, second_feed, lifeline, pools: vec![&env], joined: false };
@@ -147,6 +146,16 @@ impl DemoStage {
 
     /// Step 3: fund the visitor's Lifeline, and let the second pool join it.
     pub fn join(env: Env, owner: Address) {
+        Self::fund(env, owner, false)
+    }
+
+    /// Or, instead of step 3: the pool's owner does nothing, and the savers in
+    /// the second pool can buy their own cover.
+    pub fn open(env: Env, owner: Address) {
+        Self::fund(env, owner, true)
+    }
+
+    fn fund(env: Env, owner: Address, own_cover: bool) {
         let mut run = get(&env, &owner);
         check(&env, run.pools.len() == 2 && !run.joined, StageError::WrongStep);
         let p = parts(&env);
@@ -167,11 +176,17 @@ impl DemoStage {
         };
         allow_transfer(&env, &p.usdc, &run.lifeline, FUND);
         life.deposit(&me, &FUND, &0);
+        run.joined = true;
+        save(&env, &owner, &run);
+        if own_cover {
+            let terms =
+                Terms { limit: 240_000 * ONE, pledge: 0, standby_bps: 200, use_bps: 0, ..terms };
+            life.offer(&pool, &p.insurance, &run.second_feed, &terms);
+            return;
+        }
         life.invite(&pool, &me, &p.insurance, &run.second_feed, &terms);
         allow_transfer(&env, &p.usdc, &run.lifeline, PLEDGE + FEES);
         life.join(&pool, &terms, &FEES);
-        run.joined = true;
-        save(&env, &owner, &run);
     }
 
     /// A saver gets test USDC and deposits `amount` in each pool.
@@ -187,17 +202,23 @@ impl DemoStage {
         }
     }
 
-    /// Dev puts up 5,000,000 test XLM and borrows 900,000 USDC in each pool.
+    /// Spending money, to pay for cover with.
+    pub fn pocket_money(env: Env, who: Address) {
+        who.require_auth();
+        TokenAdminClient::new(&env, &parts(&env).usdc).mint(&who, &(1_000 * ONE));
+    }
+
+    /// Dev puts up 30,000,000 test XLM and borrows 900,000 USDC in each pool.
     /// Dev also gets 300,000 USDC to repay with later.
     pub fn borrow_in_both(env: Env, owner: Address, who: Address) {
         who.require_auth();
         let run = get(&env, &owner);
         let p = parts(&env);
-        TokenAdminClient::new(&env, &p.xlm).mint(&who, &(10_000_000 * ONE));
+        TokenAdminClient::new(&env, &p.xlm).mint(&who, &(60_000_000 * ONE));
         for pool in run.pools.iter() {
             let ask = vec![
                 &env,
-                Request { request_type: 2, address: p.xlm.clone(), amount: 5_000_000 * ONE },
+                Request { request_type: 2, address: p.xlm.clone(), amount: 30_000_000 * ONE },
                 Request { request_type: 4, address: p.usdc.clone(), amount: 900_000 * ONE },
             ];
             PoolClient::new(&env, &pool).submit(&who, &who, &who, &ask);
@@ -208,8 +229,16 @@ impl DemoStage {
     /// The attack button: make the pools' own feed say XLM is worth 100x.
     pub fn fake_price(env: Env, owner: Address, on: bool) {
         owner.require_auth();
-        let price = if on { XLM_PRICE * 100 } else { XLM_PRICE };
-        OracleClient::new(&env, &get(&env, &owner).feed).set_price(&parts(&env).xlm, &price);
+        let xlm = parts(&env).xlm;
+        let run = get(&env, &owner);
+        let feed = OracleClient::new(&env, &run.feed);
+        if on {
+            let real = OracleClient::new(&env, &run.second_feed);
+            let price = real.lastprice(&Asset::Stellar(xlm.clone())).unwrap().price;
+            feed.set_price(&xlm, &(price * 100));
+        } else {
+            feed.clear_price(&xlm);
+        }
     }
 
     pub fn get_parts(env: Env) -> Parts {
@@ -332,6 +361,20 @@ pub struct Terms {
     pub term_secs: u64,
 }
 
+#[contracttype]
+#[derive(Clone)]
+pub enum Asset {
+    Stellar(Address),
+    Other(Symbol),
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub struct PriceData {
+    pub price: i128,
+    pub timestamp: u64,
+}
+
 #[contractclient(name = "FactoryClient")]
 #[allow(dead_code, clippy::too_many_arguments)]
 pub trait Factory {
@@ -370,12 +413,16 @@ pub trait Life {
         terms: Terms,
     );
     fn join(e: Env, pool: Address, terms: Terms, fees: i128);
+    fn offer(e: Env, pool: Address, insurance: Address, second_feed: Address, terms: Terms);
 }
 
 #[contractclient(name = "OracleClient")]
 #[allow(dead_code)]
 pub trait Oracle {
     fn set_price(e: Env, asset: Address, price: i128);
+    fn clear_price(e: Env, asset: Address);
+    fn follow(e: Env, source: Address);
+    fn lastprice(e: Env, asset: Asset) -> Option<PriceData>;
 }
 
 #[contractclient(name = "TokenAdminClient")]

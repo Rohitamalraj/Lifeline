@@ -2,6 +2,12 @@
 
 For people who run a lending pool on Blend. Lifeline is on testnet only and hasn't been audited, so treat this as a description of the terms, not an offer.
 
+## Two ways
+
+**Let savers cover themselves.** This costs you nothing, and you don't have to sign anything. Anyone can call `offer` on the joining desk with your pool. If it fits the rules below and has at least $100,000 saved, savers can buy their own cover. On the **Protect** page, press **Let savers buy cover**.
+
+**Cover everyone yourself.** You pay, and every saver in the pool can get help. The rest of this page is about that.
+
 ## What you get
 
 When your pool is short of cash, Lifeline deposits enough for people to keep withdrawing, up to your limit. Your pool's contract doesn't change.
@@ -20,7 +26,7 @@ Fees are prepaid. If they run out, help stops until someone calls `add_fees`. If
 
 ## What your pool needs
 
-- It was created by Blend's own pool factory, and you are its admin.
+- It was created by Blend's own pool factory. To cover everyone, you must be its admin.
 - Its loans are at most 80% of their collateral.
 - Its borrowing cap (`max_util`) for the asset is at or below Lifeline's target, 92%. Otherwise new borrowers could take the help.
 - It lists 8 assets or fewer, each with a price in a second, independent feed.

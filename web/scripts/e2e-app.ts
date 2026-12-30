@@ -23,7 +23,7 @@ say('Two new people with test money')
 
 /** Someone in a member pool: save, get stuck, get out with help, and tidy up. */
 async function saver() {
-  const pool = v.pools.find((p) => p.member?.health === 0)
+  const pool = v.pools.find((p) => p.member?.stage === m.JOINED && p.member.health === 0)
   if (!pool) { say('SKIPPED withdrawing with help: no member pool is active yet'); return false }
   const see = async () => { v = await m.look(ann.publicKey()); return poolIn(v, pool.id) }
   await m.save(ann, pool, 10_000n * ONE)
@@ -45,6 +45,44 @@ async function saver() {
   check(p.member!.principal === 0n && p.member!.health === 0, 'money home, ready to help again')
   say(`${p.name}: savers came back and Lifeline got its money home`)
   return true
+}
+
+/** Two savers in a pool whose owner did nothing. One of them buys cover. */
+async function ownCover() {
+  const [ben, amy] = [0, 0].map(() => fromKey(Keypair.random()))
+  await Promise.all([ben, amy].map(async (w) => { await m.wake(w.publicKey()); await m.faucet(w) }))
+  let s = await m.look(ben.publicKey())
+  const id = s.pools.find((p) => p.member?.stage === m.OPEN)!.id
+  const see = async () => { s = await m.look(ben.publicKey()); return poolIn(s, id) }
+  let p = poolIn(s, id)
+  if (p.lent > 86) { await m.calm(ben, id); p = await see() }
+  await Promise.all([ben, amy].map((w) => m.save(w, p, 10_000n * ONE)))
+  p = await see()
+  const promised = p.member!.promised, price = m.coverPrice(p, 10_000n * ONE, 1)
+  check(m.coverRoom(s, p) >= 10_000n * ONE, 'there is room for more cover')
+  await m.buyCover(ben, id, 10_000n * ONE, 1)
+  p = await see()
+  check(s.me.usdc === 15_000n * ONE - price, 'cover costs what the app says')
+  check(p.mine.cover?.amount === 10_000n * ONE && p.member!.promised >= promised + 10_000n * ONE && s.promised <= s.fund.cash, 'the cash is set aside')
+  await refused(m.buyCover(ben, id, 5_000n * ONE, 1), 16, 'buying a second, different cover')
+  await refused(m.help(ben, id), 7, 'using savers\' cover for the whole pool')
+  say(`${p.name}: cover for $10,000 bought for ${usd(price)}`)
+  while (!m.coverOn((p = await see()).mine.cover, s.time)) await new Promise((r) => setTimeout(r, 4000))
+  await m.rush(ben, id)
+  p = await see()
+  check(m.needsHelp(p, p.mine.savings), 'this withdrawal needs the cover')
+  await refused(m.withdraw(amy, { ...p, mine: { ...p.mine } }, 10_000n * ONE), 17, 'withdrawing without cover from an empty pool')
+  const out = await m.withdraw(ben, p, p.mine.savings)
+  p = await see()
+  check(out.added > 0n && p.mine.savings === 0n && near(s.me.usdc, 25_000n * ONE - price), 'paid in full')
+  say(`${p.name}: the saver with cover got everything, with ${usd(out.added)} from Lifeline. The one without was refused`)
+  await m.calm(ben, id)
+  const before = p.member!.principal
+  await m.recover(ben, id)
+  p = await see()
+  check(p.member!.principal < before, "Lifeline's money came home")
+  if (p.mine.cover) await m.endCover(ben, id)
+  check((await see()).mine.cover === null, 'cover given up')
 }
 
 /** Someone who runs a pool: open it, join, pay fees, freeze, reopen, give notice. */
@@ -78,7 +116,7 @@ async function borrower(w: typeof ann) {
   let s = await m.look(w.publicKey())
   const id = s.pools[2].id
   const before = s.me.usdc
-  await m.borrow(w, s.pools[2], 1_000n * ONE)
+  await m.borrow(w, s, s.pools[2], 1_000n * ONE)
   s = await m.look(w.publicKey())
   check(near(s.me.usdc, before + 1_000n * ONE) && s.me.xlm < 250_000n * ONE, 'borrowed against test XLM')
   const p = poolIn(s, id)
@@ -122,6 +160,7 @@ let full = false
 const all = await Promise.allSettled([
   (async () => { full = await saver(); await fund(ann) })(),
   (async () => { await owner(); await borrower(sam) })(),
+  ownCover(),
 ])
 for (const r of all) if (r.status === 'rejected') throw r.reason
 const seen = await m.activity()

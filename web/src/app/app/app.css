@@ -56,14 +56,14 @@
 .list ul { border-top: 1px solid } .list li { border-bottom: 1px solid #0003 }
 .list ul a { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.4fr; gap: 20px; align-items: center; padding: 16px 0; text-decoration: none } .list ul b { font-weight: 500; font-size: 1.15em } .list ul .badge { justify-self: end }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 48px 6% } .two > * > .quiet { max-width: 38em }
-.activity { border-top: 1px solid } .activity li { display: flex; justify-content: space-between; gap: 20px; padding: 11px 0; border-bottom: 1px solid #0002 } .activity a { color: #5b5a58; white-space: nowrap }
+.activity { border-top: 1px solid } .activity li { display: flex; justify-content: space-between; gap: 20px; padding: 11px 0; border-bottom: 1px solid #0002 } .activity a { color: #5b5a58; white-space: nowrap; flex: none }
 .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px }
 .stats + .quiet { margin-top: 18px }
 
 .desk { display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; align-items: stretch }
 .tank, .act, .step, .report { background: #fff; border-radius: 12px; padding: clamp(20px, 2.2vw, 36px) }
 .tank { display: grid; gap: 24px; align-content: start } .tank h2 { margin: 12px 0 0 } .tank .basin { aspect-ratio: 1.7 } .tank .basin canvas { width: 82% }
-.rowsin li { border-top: 1px solid #0002 } .rowsin a { display: grid; grid-template-columns: 1fr 1fr auto; gap: 16px; align-items: center; padding: 13px 0; text-decoration: none } .rowsin b { font-weight: 500 } .rowsin span:not(.badge) { color: #5b5a58 }
+.rowsin li { border-top: 1px solid #0002 } .rowsin .badge { justify-self: end } .rowsin a { display: grid; grid-template-columns: .8fr 1.1fr 1.2fr; gap: 16px; align-items: center; padding: 13px 0; text-decoration: none } .rowsin b { font-weight: 500 } .rowsin span:not(.badge) { color: #5b5a58 }
 .act { display: flex; flex-direction: column; gap: 28px } .act h2 { margin: 0 0 -10px }
 .tabs { display: flex; gap: 4px; background: var(--paper); padding: 5px; border-radius: 9px } .tabs button { flex: 1; padding: 11px 6px; border-radius: 6px } .tabs [aria-selected=true] { background: #000; color: #fff }
 .amount { display: grid; gap: 12px } .amount label, .find label { color: #5b5a58; font-size: 15px }
@@ -92,6 +92,11 @@ input[type=range] { width: 100%; height: 32px; accent-color: var(--blue); cursor
 .checks li { display: grid; grid-template-columns: 26px 1fr; gap: 12px; padding: 13px 0; border-top: 1px solid #0002; line-height: 1.4 } .checks p { color: #5b5a58 } .checks b { color: #000; font-weight: 500 }
 .checks i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 14px/1 var(--sans), sans-serif } .pass i { background: var(--lime) } .pass i::after { content: '✓' } .fail i { background: #b3200f; color: #fff } .fail i::after { content: '×' } .unknown i { background: #e2dfdb } .unknown i::after { content: '?' }
 .whatif { border-top: 1px solid; padding-top: 20px; display: grid; gap: 14px } .whatif h3 { margin: 0; font-size: 1.5em } .whatif b { font-weight: 600 }
+
+.owncover { display: grid; gap: 18px; align-content: start } .owncover > h2, .owncover .buttons { margin: 0 } .owncover .stats + .quiet { margin: 0 } .owncover .chips button { background: #fff } .owncover .chips [aria-pressed=true] { background: #000 }
+.step > h3 { margin-top: 0 } .step > .btn + h3 { margin-top: 2em; padding-top: 1.4em; border-top: 1px solid #0002 }
+
+.judge { display: grid; gap: 24px } .judge .buttons { margin: 0; align-items: center } .judge progress { width: 100%; height: 12px; accent-color: var(--blue) } .judge .checks a { color: var(--blue); white-space: nowrap }
 
 .toasts { position: fixed; z-index: 45; left: 0; right: 0; bottom: 22px; display: grid; place-items: center; pointer-events: none; padding: 0 12px }
 .toast { pointer-events: auto; background: #000; color: #fff; border-radius: 10px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; max-width: 720px; box-shadow: 0 12px 50px #0005; font-size: 16px; line-height: 1.35; animation: rise .3s } .toast b { font-weight: 600; margin-right: .3em } .app .toast a:hover { color: var(--lime) }

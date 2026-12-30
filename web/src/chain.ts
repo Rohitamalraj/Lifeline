@@ -51,7 +51,7 @@ const callOp = (id: string, fn: string, args: xdr.ScVal[]) => new Contract(id).c
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** The public node is sometimes too busy. Only wrap requests that send nothing. */
-async function patient<T>(ask: () => Promise<T>): Promise<T> {
+export async function patient<T>(ask: () => Promise<T>): Promise<T> {
   for (let i = 1; ; i++) {
     try { return await ask() } catch (e) {
       if (i === 6) throw e
@@ -59,6 +59,14 @@ async function patient<T>(ask: () => Promise<T>): Promise<T> {
     }
   }
 }
+
+/** Give a new address test lumens. Safe to repeat: an address is only funded once. */
+export const fund = (address: string) => patient(async () => {
+  try { await server.fundAddress(address) } catch (e) {
+    // The answer may have been lost after it worked.
+    try { await server.getAccount(address) } catch { throw e }
+  }
+})
 
 /** Simulate, treating "the node is busy" as a reason to retry and not as a refusal. */
 const simulate = (tx: Transaction) => patient(async () => {
@@ -78,16 +86,19 @@ async function submit<T>(who: Keypair | Signer, ops: xdr.Operation[], isCall: bo
   }
   if ('signXdr' in who) ready = TransactionBuilder.fromXDR(await who.signXdr(ready.toXDR()), Networks.TESTNET) as Transaction
   else ready.sign(who)
-  let sent = await server.sendTransaction(ready)
   // Sending the same signed transaction again is safe: it can only land once.
+  let lost = false
+  const push = () => patient(async () => { try { return await server.sendTransaction(ready) } catch (e) { lost = true; throw e } })
+  let sent = await push()
   for (let i = 1; sent.status === 'TRY_AGAIN_LATER' && i < 6; i++) {
     await wait(i * 1500)
-    sent = await server.sendTransaction(ready)
+    sent = await push()
   }
-  if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') {
+  // If an answer got lost, the first try may have landed, which makes the second look wrong. Look it up instead.
+  if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE' && !lost) {
     throw new Error(`The network didn't accept the transaction (${sent.status}).`)
   }
-  const done = await server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 700 })
+  const done = await patient(() => server.pollTransaction(sent.hash, { attempts: 60, sleepStrategy: () => 700 }))
   if (done.status === rpc.Api.GetTransactionStatus.FAILED) throw new Failed(`Transaction ${sent.hash} failed.`)
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     throw new Error(`Transaction ${sent.hash} ended as ${done.status}.`)

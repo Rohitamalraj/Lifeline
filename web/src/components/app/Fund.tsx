@@ -1,8 +1,8 @@
 'use client'
 import Link from 'next/link'
-import { deposit, exitStage, redeem, requestExit, worthOf } from '../../market.ts'
+import { deposit, exitStage, OPEN, redeem, requestExit, worthOf } from '../../market.ts'
 import { useAccount, useNow } from './account.tsx'
-import { Activity, AmountForm, Badge, span, standing, Stat, usd } from './ui.tsx'
+import { Activity, AmountForm, Badge, freeCash, span, standing, Stat, usd } from './ui.tsx'
 
 export function Fund() {
   const { market: m, act } = useAccount(), now = useNow()
@@ -11,25 +11,26 @@ export function Fund() {
   return <>
     <section className="head">
       <h1>The emergency fund</h1>
-      <p>Pools pay this fund to stand by. You earn those fees, plus interest when the money is used. If a pool never pays back, you can lose money.</p>
+      <p>Savers and pool owners pay this fund to stand by. You earn those fees, plus interest when the money is used. If a pool never pays back, you can lose money.</p>
     </section>
 
     <div className="desk">
       <section className="tank">
         <div className="stats">
           <Stat label="Fund size">{m ? usd(m.fund.low) : '…'}</Stat>
-          <Stat label="Ready to help">{m ? usd(m.fund.cash) : '…'}</Stat>
+          <Stat label="Ready to help">{m ? usd(freeCash(m)) : '…'}</Stat>
+          <Stat label="Set aside for savers with cover">{m ? usd(m.promised) : '…'}</Stat>
           <Stat label="Out in pools">{m ? usd(out) : '…'}</Stat>
         </div>
         <h2>Who it covers</h2>
         <ul className="rowsin">
           {members.map((p) => {
             const s = standing(p, now)
-            return <li key={p.id}><Link href={`/app/pool/${p.id}`}><b>{p.name}</b><span>up to {usd(p.member!.terms.limit, false)}</span><Badge tone={s.tone}>{p.member!.principal ? `${usd(p.member!.principal, false)} out now` : s.text}</Badge></Link></li>
+            return <li key={p.id}><Link href={`/app/pool/${p.id}`}><b>{p.name}</b><span>{p.member!.stage === OPEN ? `${usd(p.member!.promised, false)} of cover sold` : `everyone, up to ${usd(p.member!.terms.limit, false)}`}</span><Badge tone={s.tone}>{p.member!.principal ? `${usd(p.member!.principal, false)} out now` : s.text}</Badge></Link></li>
           })}
           {m && !members.length && <li className="quiet">No pool is covered right now.</li>}
         </ul>
-        <p className="quiet">One pool can never hold more than half the fund. Its owner&apos;s safety deposit pays for losses before you do.</p>
+        <p className="quiet">One pool can never hold more than half the fund. Where the owner pays for cover, their safety deposit pays for losses before you do. Where savers buy their own, there is no deposit, so losses there are yours.</p>
       </section>
 
       <section className="act" aria-label="Your share">
@@ -53,6 +54,7 @@ function Leaving() {
   const m = market!, x = exitStage(m, now), shares = m.me.shares
   const part = m.me.exit && m.me.exit.shares < shares ? m.me.exit.shares : shares
   const worth = worthOf(part, m.fund.low, m.fund.shares)
+  const free = freeCash(m)
   const notice = () => act('Notice', async (w) => ({ hash: (await requestExit(w, shares)).hash, text: `Notice given. Come back in ${span(m.notice, true)}.` }))
   return <div className="leaving">
     <h2>Take money out</h2>
@@ -62,8 +64,8 @@ function Leaving() {
     {x.stage === 'waiting' && <p className="count" role="timer"><b>{span(x.until - now)}</b> until you can take out {usd(worth)}.</p>}
     {x.stage === 'open' && <>
       <p className="count" role="timer">You have <b>{span(x.until - now)}</b> to take out {usd(worth)}.</p>
-      {worth > m.fund.cash && <p className="note wrong">The fund has only {usd(m.fund.cash)} on hand until pools pay back.</p>}
-      <button className="btn" disabled={busy || worth > m.fund.cash} onClick={() => act('Take out', async (w) => {
+      {worth > free && <p className="note wrong">The fund has only {usd(free)} free. The rest is out in pools or set aside for savers.</p>}
+      <button className="btn" disabled={busy || worth > free} onClick={() => act('Take out', async (w) => {
         const r = await redeem(w, m, part)
         return { hash: r.hash, text: `You got ${usd(r.value)}.` }
       })}>Take it out</button>

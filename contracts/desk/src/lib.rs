@@ -5,6 +5,9 @@
 //! is this contract. A pool's owner applies, the rules below decide at once,
 //! and nobody can be favoured or turned away by hand.
 //!
+//! A pool can also be opened to its savers, so each can buy their own cover.
+//! Anyone may ask for that. The pool's owner isn't needed.
+//!
 //! Membership through the desk runs out after `stay_secs`. Then anyone can
 //! call `close`, which frees the place for another pool.
 use soroban_sdk::{
@@ -14,6 +17,7 @@ use soroban_sdk::{
 
 const DAY_LEDGERS: u32 = 17_280;
 const ONE_7: i128 = 10_000_000;
+const ONE_12: i128 = 1_000_000_000_000;
 /// A loan can be at most this share of its collateral.
 const MAX_LOAN_PCT: i128 = 8_000_000;
 /// The safety deposit, in basis points of the limit.
@@ -39,6 +43,8 @@ pub enum DeskError {
     RiskyLoans = 108,
     /// The membership hasn't run out yet.
     TooEarly = 109,
+    /// Too little is saved in the pool to be worth a place.
+    TooSmall = 110,
 }
 
 #[contracttype]
@@ -54,6 +60,10 @@ pub struct Rules {
     pub min_limit: i128,
     pub max_limit: i128,
     pub stay_secs: u64,
+    /// The most cover savers in one open pool can buy between them.
+    pub open_limit: i128,
+    /// How much must be saved in a pool before it can be opened to savers.
+    pub min_saved: i128,
 }
 
 /// Same fields as Lifeline's own `Terms`.
@@ -119,6 +129,27 @@ impl Desk {
         }
     }
 
+    /// The terms for a pool that's open to its savers. `standby_bps` is what
+    /// cover costs a year.
+    pub fn open_terms(env: Env) -> Terms {
+        let limit = rules(&env).open_limit;
+        Terms { pledge: 0, standby_bps: 200, use_bps: 0, ..Self::terms(env, limit) }
+    }
+
+    /// Anyone can ask to open a pool to its savers. The same rules decide.
+    pub fn offer(env: Env, caller: Address, pool: Address) -> Terms {
+        caller.require_auth();
+        let r = rules(&env);
+        let terms = Self::open_terms(env.clone());
+        check_pool(&env, &r, &pool, &terms);
+        let d = PoolClient::new(&env, &pool).get_reserve(&r.cash).data;
+        let saved = d.b_supply * d.b_rate / ONE_12;
+        need(&env, saved >= r.min_saved, DeskError::TooSmall);
+        life(&env).offer(&pool, &r.insurance, &r.second_feed, &terms);
+        approve(&env, &r, pool, caller, &terms);
+        terms
+    }
+
     /// A pool's admin asks to join. If the rules allow it, Lifeline's invitation
     /// goes out in the same call. The admin then calls `join` on Lifeline.
     pub fn apply(env: Env, sponsor: Address, pool: Address, limit: i128) -> Terms {
@@ -127,30 +158,11 @@ impl Desk {
         need(&env, limit >= r.min_limit && limit <= r.max_limit, DeskError::BadLimit);
         let blend = PoolClient::new(&env, &pool);
         need(&env, blend.get_admin() == sponsor, DeskError::NotPoolAdmin);
-        let cfg = blend.get_config();
-        need(&env, cfg.oracle == r.feed, DeskError::UnknownFeed);
-        need(&env, cfg.status <= 1, DeskError::PoolStopped);
         let terms = Self::terms(env.clone(), limit);
-        for asset in blend.get_reserve_list().iter() {
-            let c = blend.get_reserve(&asset).config;
-            let loan = c.c_factor as i128 * c.l_factor as i128 / ONE_7;
-            need(&env, loan <= MAX_LOAN_PCT, DeskError::RiskyLoans);
-            if asset == r.cash {
-                need(&env, c.enabled, DeskError::PoolStopped);
-                need(&env, c.max_util as i128 <= terms.target_pct, DeskError::BorrowCapTooHigh);
-            }
-        }
+        check_pool(&env, &r, &pool, &terms);
         // Lifeline itself checks that Blend's factory made the pool.
         life(&env).invite(&pool, &sponsor, &r.insurance, &r.second_feed, &terms);
-        let until = if sponsor == r.founder {
-            u64::MAX
-        } else {
-            env.ledger().timestamp() + r.stay_secs
-        };
-        let key = Key::Until(pool.clone());
-        env.storage().persistent().set(&key, &until);
-        env.storage().persistent().extend_ttl(&key, 30 * DAY_LEDGERS, 90 * DAY_LEDGERS);
-        Approved { pool, sponsor, limit, until }.publish(&env);
+        approve(&env, &r, pool, sponsor, &terms);
         terms
     }
 
@@ -175,6 +187,35 @@ fn need(env: &Env, ok: bool, e: DeskError) {
     if !ok {
         panic_with_error!(env, e);
     }
+}
+
+/// What every pool must pass, whoever pays for the cover.
+fn check_pool(env: &Env, r: &Rules, pool: &Address, terms: &Terms) {
+    let blend = PoolClient::new(env, pool);
+    let cfg = blend.get_config();
+    need(env, cfg.oracle == r.feed, DeskError::UnknownFeed);
+    need(env, cfg.status <= 1, DeskError::PoolStopped);
+    for asset in blend.get_reserve_list().iter() {
+        let c = blend.get_reserve(&asset).config;
+        let loan = c.c_factor as i128 * c.l_factor as i128 / ONE_7;
+        need(env, loan <= MAX_LOAN_PCT, DeskError::RiskyLoans);
+        if asset == r.cash {
+            need(env, c.enabled, DeskError::PoolStopped);
+            need(env, c.max_util as i128 <= terms.target_pct, DeskError::BorrowCapTooHigh);
+        }
+    }
+}
+
+fn approve(env: &Env, r: &Rules, pool: Address, sponsor: Address, terms: &Terms) {
+    let until = if sponsor == r.founder {
+        u64::MAX
+    } else {
+        env.ledger().timestamp() + r.stay_secs
+    };
+    let key = Key::Until(pool.clone());
+    env.storage().persistent().set(&key, &until);
+    env.storage().persistent().extend_ttl(&key, 30 * DAY_LEDGERS, 90 * DAY_LEDGERS);
+    Approved { pool, sponsor, limit: terms.limit, until }.publish(env);
 }
 
 fn rules(env: &Env) -> Rules {
@@ -262,5 +303,6 @@ pub trait Life {
         second_feed: Address,
         terms: Terms,
     );
+    fn offer(e: Env, pool: Address, insurance: Address, second_feed: Address, terms: Terms);
     fn stop(e: Env, caller: Address, pool: Address);
 }

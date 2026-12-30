@@ -17,7 +17,7 @@ export const Shell = ({ children }: { children: ReactNode }) => (
       <main>{children}</main>
       <footer className="foot">
         <p>The checker reads the main network. Everything else is test money on Stellar testnet. The code hasn&apos;t been audited.</p>
-        <p><Link href="/">What is Lifeline?</Link><a href="https://github.com/Rohitamalraj/Lifeline">Source code</a></p>
+        <p><Link href="/">What is Lifeline?</Link><Link href="/judge">Check our claims</Link><a href="https://github.com/Rohitamalraj/Lifeline">Source code</a></p>
       </footer>
       <Toast />
     </div>

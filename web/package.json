@@ -10,6 +10,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "judge": "node scripts/judge.ts",
+    "bot": "node scripts/bot.ts",
     "e2e": "node scripts/e2e.ts",
     "e2e:app": "node scripts/e2e-app.ts"
   },

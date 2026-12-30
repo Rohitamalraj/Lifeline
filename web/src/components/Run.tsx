@@ -48,7 +48,7 @@ export function Run({ bank }: { bank: BankRun }) {
         <h3>Check it yourself</h3>
         <div>
           {log.length === 0
-            ? <p>Every step of your run is a real transaction on Stellar testnet. The links appear here as you go. The pools are Blend&apos;s real code. The money, prices and insurance are stand-ins.</p>
+            ? <p>Every step of your run is a real transaction on Stellar testnet. The links appear here as you go. The pools are Blend&apos;s real code. The price of XLM is Reflector&apos;s. The money and insurance are stand-ins. <a href="/judge">Or check every claim at once</a>.</p>
             : <ol>{log.map((t, i) => <li key={i}>{t.text}. {t.hash
               ? <Out href={`${EXPLORER}/tx/${t.hash}`}>See the transaction</Out>
               : <span>Refused before sending, so there is no transaction.</span>}</li>)}</ol>}

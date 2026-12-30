@@ -1,6 +1,6 @@
 'use client'
 import { useId, useState, type ReactNode } from 'react'
-import { ONE, type Happened, type Market, type MarketPool } from '../../market.ts'
+import { coverOn, INVITED, JOINED, ONE, OPEN, STOPPED, type Happened, type Market, type MarketPool } from '../../market.ts'
 import { EXPLORER } from '../../chain.ts'
 import { useAccount } from './account.tsx'
 
@@ -20,7 +20,7 @@ export function span(secs: number, brief = false) {
   const s = Math.max(0, Math.round(secs))
   if (s >= 86_400) return `${Math.floor(s / 86_400)}d ${Math.floor((s % 86_400) / 3600)}h`
   if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
-  if (brief && s >= 60) return `${Math.floor(s / 60)} minutes`
+  if (brief && s >= 60) return s < 120 ? '1 minute' : `${Math.floor(s / 60)} minutes`
   return s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`
 }
 
@@ -44,21 +44,25 @@ export type Tone = 'good' | 'warn' | 'off'
 export function standing(p: MarketPool, now: number): { text: string; tone: Tone } {
   const m = p.member
   if (!m) return { text: 'No Lifeline', tone: 'off' }
-  if (m.stage === 0) return { text: 'Invited, not joined', tone: 'off' }
-  if (m.stage === 2 || (m.ends_at && now >= Number(m.ends_at))) return { text: 'Membership ended', tone: 'off' }
+  if (m.stage === INVITED) return { text: 'Invited, not joined', tone: 'off' }
+  if (m.stage === STOPPED || (m.ends_at && now >= Number(m.ends_at))) return { text: 'Membership ended', tone: 'off' }
   if (m.ends_at && m.ends_at <= m.active_from) return { text: 'Leaving Lifeline', tone: 'off' }
   if (now < Number(m.active_from)) return { text: `Cover starts in ${span(Number(m.active_from) - now)}`, tone: 'warn' }
   if (m.health) return { text: HEALTH[m.health] ?? 'Not ready', tone: 'warn' }
-  return m.ends_at ? { text: `Covered for ${span(Number(m.ends_at) - now)} more`, tone: 'warn' } : { text: 'Covered by Lifeline', tone: 'good' }
+  if (m.stage === OPEN) return coverOn(p.mine.cover, now) ? { text: 'You are covered', tone: 'good' } : { text: 'Savers can buy cover', tone: 'good' }
+  return m.ends_at ? { text: `Covered for ${span(Number(m.ends_at) - now)} more`, tone: 'warn' } : { text: 'Everyone is covered', tone: 'good' }
 }
 
-/** The most Lifeline could add to this pool right now. */
+/** Cash that isn't set aside for savers who bought cover. */
+export const freeCash = (m: Market) => (m.fund.cash > m.promised ? m.fund.cash - m.promised : 0n)
+
+/** The most Lifeline could add to this pool for everyone right now. */
 export function room(m: Market, p: MarketPool) {
-  if (!p.member || p.member.health !== 0) return 0n
+  if (p.member?.stage !== JOINED || p.member.health !== 0) return 0n
   const { limit } = p.member.terms
   const half = m.fund.low / 2n, cap = limit < half ? limit : half
-  const left = cap - p.member.principal
-  return left < 0n ? 0n : left < m.fund.cash ? left : m.fund.cash
+  const left = cap - p.member.principal, cash = freeCash(m)
+  return left < 0n ? 0n : left < cash ? left : cash
 }
 
 export const Badge = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`badge ${tone}`}>{children}</span>
@@ -114,13 +118,15 @@ export function AmountForm({ button, max, start = '', unit = 'USDC', note, probl
   )
 }
 
-const STAGES = ['was invited to join', 'joined Lifeline', 'was stopped by the desk']
+const STAGES = ['was invited to join', 'joined Lifeline', 'was stopped by the desk', 'opened to savers who want cover']
 function sentence(e: Happened, name: (id: string) => string) {
   const amount = e.amount === null ? '' : usd(e.amount)
   switch (e.kind) {
     case 'deposited': return `${short(e.who)} put ${amount} into the fund`
     case 'redeemed': return `${short(e.who)} took ${amount} out of the fund`
     case 'helped': return `Lifeline added ${amount} to ${name(e.who)}`
+    case 'covered': return `${short(e.who)} bought ${amount} of cover in ${name(e.pool ?? '')}`
+    case 'cover_used': return `${short(e.who)}'s cover paid out ${amount} in ${name(e.pool ?? '')}`
     case 'recovered': return `${amount} came home from ${name(e.who)}`
     case 'pledge_used': return `${name(e.who)}'s safety deposit repaid ${amount}`
     case 'member_changed': return `${name(e.who)} ${e.stage === 1 && e.ends ? 'gave notice to leave' : STAGES[e.stage ?? 0]}`
@@ -132,7 +138,9 @@ export function Activity({ only, most = 8, empty = 'Nothing has happened here th
   const { events, market } = useAccount()
   const now = Date.now() / 1000
   const name = (id: string) => market?.pools.find((p) => p.id === id)?.name ?? `Pool ${short(id)}`
-  const rows = events?.filter((e) => !only || e.who === only).slice(0, most)
+  // A payout from someone's cover is also logged as help to the pool. Show it once.
+  const covers = new Set(events?.filter((e) => e.kind === 'cover_used').map((e) => e.hash))
+  const rows = events?.filter((e) => !(e.kind === 'helped' && covers.has(e.hash))).filter((e) => !only || e.who === only || e.pool === only).slice(0, most)
   if (!rows) return <p className="quiet">Reading the latest activity.</p>
   if (!rows.length) return <p className="quiet">{empty}</p>
   return (

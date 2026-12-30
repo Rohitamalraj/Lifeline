@@ -22,28 +22,30 @@ BOSS=$(stellar keys address app1 | tr -d '\r')
 new()  { local s=$1 w=$2; shift 2; stellar contract deploy --quiet --wasm "$w" --source "$s" --network $NET -- "$@"; }
 call() { local s=$1 id=$2; shift 2; stellar contract invoke --quiet --id "$id" --source "$s" --network $NET --send=yes -- "$@"; }
 ONE=0000000
+# Reflector's feed of market prices on testnet. See https://reflector.network/docs
+REFLECTOR=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
 
 step "Tokens, price feeds, insurance and Blend's code"
 run usdc  new app1 $WASM/demo_token.wasm --admin "$BOSS" --name "Test USDC" --symbol USDC
-run feed  new app2 $WASM/demo_oracle.wasm --admin "$BOSS" --decimals 7
+run feed  new app2 $WASM/demo_oracle.wasm --admin "$BOSS" --decimals 14
 run ins   new app3 $WASM/demo_insurance.wasm --admin "$BOSS"
 run pool  stellar contract upload --quiet --wasm vendor/blend/pool.wasm --source app4 --network $NET
 join
 run xlm   new app1 $WASM/demo_token.wasm --admin "$BOSS" --name "Test XLM" --symbol TXLM
-run feed2 new app2 $WASM/demo_oracle.wasm --admin "$BOSS" --decimals 7
 run fac   new app3 vendor/blend/pool_factory.wasm --pool_init_meta \
   "{\"backstop\":\"$(got ins)\",\"blnd_id\":\"$(got usdc)\",\"pool_hash\":\"$(got pool)\"}"
 join
 
-step "The market, the joining desk and Lifeline"
+step "Real prices, the market, the joining desk and Lifeline"
+run real new app4 $WASM/reflector_feed.wasm --source $REFLECTOR --names "{\"$(got usdc)\":\"USDC\",\"$(got xlm)\":\"XLM\"}"; join
 run market new app2 $WASM/demo_market.wasm --parts "{\"usdc\":\"$(got usdc)\",\"xlm\":\"$(got xlm)\",\"factory\":\"$(got fac)\",\"feed\":\"$(got feed)\"}"
-run desk   new app3 $WASM/desk.wasm --rules "{\"founder\":\"$BOSS\",\"cash\":\"$(got usdc)\",\"feed\":\"$(got feed)\",\"second_feed\":\"$(got feed2)\",\"insurance\":\"$(got ins)\",\"min_limit\":\"1000$ONE\",\"max_limit\":\"100000$ONE\",\"stay_secs\":172800}"
+run desk   new app3 $WASM/desk.wasm --rules "{\"founder\":\"$BOSS\",\"cash\":\"$(got usdc)\",\"feed\":\"$(got feed)\",\"second_feed\":\"$(got real)\",\"insurance\":\"$(got ins)\",\"min_limit\":\"1000$ONE\",\"max_limit\":\"100000$ONE\",\"stay_secs\":172800,\"open_limit\":\"400000$ONE\",\"min_saved\":\"100000$ONE\"}"
 join
 # Leaving the fund takes 10 minutes here, so people can try it. Real use would be days.
 run life   new app4 $WASM/lifeline.wasm --council "$(got desk)" --cash "$(got usdc)" --factory "$(got fac)" --notice_secs 300
 join
-for f in feed feed2; do for t in "usdc 10000000" "xlm 3000000"; do set -- $t
-  call app1 "$(got $f)" set_price --asset "$(got "$1")" --price "$2" >/dev/null; done; done
+# The pools' own feed passes Reflector's prices on.
+call app1 "$(got feed)" follow --source "$(got real)" >/dev/null
 call app1 "$(got desk)" open --lifeline "$(got life)" >/dev/null
 call app1 "$(got usdc)" mint --to "$BOSS" --amount 1100000$ONE >/dev/null
 call app1 "$(got life)" deposit --from "$BOSS" --amount 1000000$ONE --min_shares 0 >/dev/null
@@ -54,11 +56,10 @@ i=0; for n in Harbour Meadow Summit; do
   call app1 "$(got market)" create --owner "$BOSS" --name $n >"$TMP/p$i"; i=$((i+1))
 done
 for i in 0 1 2; do run "open$i" call "app$((i+2))" "$(got market)" open --pool "$(got p$i)"; done; join
-step "The first two join Lifeline"
-for i in 0 1; do
-  call app1 "$(got desk)" apply --sponsor "$BOSS" --pool "$(got p$i)" --limit 100000$ONE >"$TMP/terms"
-  call app1 "$(got life)" join --pool "$(got p$i)" --terms "$(tr -d '\r\n' <"$TMP/terms")" --fees 5000$ONE >/dev/null
-done
+step "Harbour's owner pays for cover. Meadow is open to its savers. Summit has nothing."
+call app1 "$(got desk)" apply --sponsor "$BOSS" --pool "$(got p0)" --limit 100000$ONE >"$TMP/terms"
+call app1 "$(got life)" join --pool "$(got p0)" --terms "$(tr -d '\r\n' <"$TMP/terms")" --fees 5000$ONE >/dev/null
+call app1 "$(got desk)" offer --caller "$BOSS" --pool "$(got p1)" >/dev/null
 cat >web/src/market.json <<J
 {
   "market": "$(got market)",
@@ -66,7 +67,8 @@ cat >web/src/market.json <<J
   "lifeline": "$(got life)",
   "usdc": "$(got usdc)",
   "xlm": "$(got xlm)",
-  "factory": "$(got fac)"
+  "factory": "$(got fac)",
+  "prices": "$(got real)"
 }
 J
 step "Done"; cat web/src/market.json

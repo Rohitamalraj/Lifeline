@@ -5,6 +5,10 @@
 //! short of cash, Lifeline deposits into it so people can still withdraw.
 //! It takes the money back, with interest, once borrowers repay.
 //!
+//! There are two kinds of cover. A pool's owner can pay for everyone in it
+//! (`join`). Or the pool is open to savers, and each one pays for their own
+//! withdrawal (`cover`). Every dollar promised to a saver is set aside in cash.
+//!
 //! There is no upgrade function and nobody can move the fund's money by hand.
 //! The council can only invite pools and stop new help.
 mod outside;
@@ -35,6 +39,13 @@ const MAX_INSURERS_LEAVING: i128 = 3_000_000;
 const ROUNDING: i128 = 2;
 /// Stops the first depositor from distorting the share price.
 const EXTRA_SHARES: i128 = 1_000;
+const DAY: u64 = 86_400;
+/// How long a saver can buy cover for. Backers' cash is tied up that long.
+const MAX_COVER: u64 = 90 * DAY;
+/// Smallest cover, $10, so nobody can fill the books with dust.
+const MIN_COVER: i128 = 100_000_000;
+/// One saver can take at most a quarter of what a pool offers.
+const MAX_PERSON_BPS: i128 = 2_500;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -55,6 +66,11 @@ pub enum Error {
     NotNeeded = 13,
     NothingToTake = 14,
     NoExit = 15,
+    /// They have cover here already. It can be made longer, not bigger.
+    AlreadyCovered = 16,
+    NotCovered = 17,
+    /// The pool is short by more than their cover.
+    CoverTooSmall = 18,
 }
 
 /// Why a pool can or can't be helped right now.
@@ -80,6 +96,8 @@ pub enum Stage {
     Invited = 0,
     Joined = 1,
     Stopped = 2,
+    /// Savers buy their own cover. The pool's owner isn't involved.
+    Open = 3,
 }
 
 /// Percentages called `*_pct` have 7 decimals like Blend: 9200000 is 92%.
@@ -127,6 +145,27 @@ pub struct Member {
     /// Our deposit in the pool, in the pool's own share units.
     pub pool_shares: i128,
     pub due: u64,
+    /// Cash set aside for savers who bought their own cover here.
+    pub promised: i128,
+}
+
+/// One saver's own cover in one pool.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cover {
+    /// The most Lifeline will still add for them.
+    pub amount: i128,
+    pub starts_at: u64,
+    pub ends_at: u64,
+}
+
+/// Fees savers paid upfront, moving into the fund as time passes.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unearned {
+    pub left: i128,
+    pub at: u64,
+    pub ends_at: u64,
 }
 
 #[contracttype]
@@ -154,6 +193,10 @@ enum Key {
     Member(Address),
     Balance(Address),
     Exit(Address),
+    /// The pool, then the saver.
+    Cover(Address, Address),
+    Promised,
+    Unearned,
 }
 
 #[contractevent]
@@ -199,6 +242,23 @@ pub struct Recovered {
 #[contractevent]
 pub struct PledgeUsed {
     #[topic]
+    pub pool: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct Covered {
+    #[topic]
+    pub who: Address,
+    pub pool: Address,
+    pub amount: i128,
+    pub ends_at: u64,
+}
+
+#[contractevent]
+pub struct CoverUsed {
+    #[topic]
+    pub who: Address,
     pub pool: Address,
     pub amount: i128,
 }
@@ -271,7 +331,7 @@ impl Lifeline {
         let supply = total_shares(&env);
         let amount = shares * (low + 1) / (supply + EXTRA_SHARES);
         need(&env, amount > 0 && amount >= min_out, Error::BelowMinimum);
-        need(&env, amount <= idle(&env), Error::NotEnoughCash);
+        need(&env, amount <= free_cash(&env), Error::NotEnoughCash);
         exit.shares -= shares;
         if exit.shares == 0 {
             env.storage().persistent().remove(&key);
@@ -299,33 +359,32 @@ impl Lifeline {
     ) {
         let cfg = config(&env);
         cfg.council.require_auth();
-        check_terms(&env, &terms);
-        need(&env, FactoryClient::new(&env, &cfg.factory).is_pool(&pool), Error::NotBlendPool);
-        // A second feed that is the pool's own feed would check nothing.
-        let blend = PoolClient::new(&env, &pool);
-        need(&env, blend.get_config().oracle != second_feed, Error::BadTerms);
-        need(&env, blend.get_reserve_list().len() <= MAX_ASSETS, Error::BadTerms);
-        if let Some(old) = read::<Member>(&env, &Key::Member(pool.clone())) {
-            need(&env, old.stage == Stage::Invited, Error::AlreadyMember);
-        }
-        let m = Member {
-            sponsor,
-            insurance,
-            second_feed,
-            terms,
-            stage: Stage::Invited,
-            active_from: 0,
-            ends_at: 0,
-            pledge: 0,
-            fees: 0,
-            fees_at: 0,
-            principal: 0,
-            covered: 0,
-            pool_shares: 0,
-            due: 0,
-        };
+        check_terms(&env, &terms, MIN_PLEDGE_BPS);
+        check_pool(&env, &cfg, &pool, &second_feed);
+        let m = new_member(sponsor, insurance, second_feed, terms, Stage::Invited);
         save(&env, &pool, &m);
         MemberChanged { pool, stage: Stage::Invited, ends_at: 0 }.publish(&env);
+    }
+
+    /// Council only. Let savers in this pool buy their own cover. The pool's
+    /// owner doesn't have to do anything, so there is no safety deposit and the
+    /// fund carries the whole risk. `standby_bps` is the yearly price.
+    pub fn offer(
+        env: Env,
+        pool: Address,
+        insurance: Address,
+        second_feed: Address,
+        terms: Terms,
+    ) {
+        let cfg = config(&env);
+        cfg.council.require_auth();
+        check_terms(&env, &terms, 0);
+        need(&env, terms.pledge == 0 && terms.use_bps == 0, Error::BadTerms);
+        check_pool(&env, &cfg, &pool, &second_feed);
+        add_member(&env, &pool);
+        let m = new_member(cfg.council, insurance, second_feed, terms, Stage::Open);
+        save(&env, &pool, &m);
+        MemberChanged { pool, stage: Stage::Open, ends_at: 0 }.publish(&env);
     }
 
     /// The sponsor accepts, locks the safety deposit and prepays fees.
@@ -336,10 +395,7 @@ impl Lifeline {
         // Signing the terms again stops them changing just before joining.
         need(&env, terms == m.terms, Error::BadTerms);
         need(&env, fees > 0, Error::BadAmount);
-        let mut list = members(&env);
-        need(&env, list.len() < MAX_MEMBERS, Error::Full);
-        list.push_back(pool.clone());
-        set_members(&env, &list);
+        add_member(&env, &pool);
         pull(&env, &m.sponsor, terms.pledge + fees);
         m.stage = Stage::Joined;
         m.active_from = now(&env) + 2 * config(&env).notice_secs;
@@ -365,13 +421,17 @@ impl Lifeline {
     /// Stop new help. The council can do it at once. A sponsor has to give
     /// notice, so users aren't left without cover overnight. Money already out
     /// stays protected by the safety deposit until it is back.
+    /// In an open pool this only ends sales. Cover already sold still counts.
     pub fn stop(env: Env, caller: Address, pool: Address) {
         caller.require_auth();
         let mut m = member(&env, &pool);
         need(&env, caller == m.sponsor || caller == config(&env).council, Error::NotMember);
-        need(&env, m.stage == Stage::Joined, Error::WrongStage);
+        let open = m.stage == Stage::Open && m.ends_at == 0;
+        need(&env, m.stage == Stage::Joined || open, Error::WrongStage);
         settle_fees(&env, &mut m);
-        if caller == config(&env).council {
+        if open {
+            m.ends_at = now(&env);
+        } else if caller == config(&env).council {
             m.stage = Stage::Stopped;
         } else {
             need(&env, m.ends_at == 0, Error::WrongStage);
@@ -385,7 +445,8 @@ impl Lifeline {
     pub fn leave(env: Env, pool: Address) -> i128 {
         let mut m = member(&env, &pool);
         need(&env, m.stage == Stage::Stopped || ended(&env, &m), Error::WrongStage);
-        need(&env, m.principal == 0 && m.pool_shares == 0, Error::StillOwes);
+        let clear = m.principal == 0 && m.pool_shares == 0 && m.promised == 0;
+        need(&env, clear, Error::StillOwes);
         settle_fees(&env, &mut m);
         let back = m.pledge + m.fees;
         let mut list = members(&env);
@@ -398,6 +459,92 @@ impl Lifeline {
             push(&env, &m.sponsor, back);
         }
         back
+    }
+
+    // -------------------------------------------------------- your own cover
+
+    /// Buy cover for yourself in an open pool, paid upfront. If the pool is
+    /// short when you withdraw, Lifeline adds up to `amount`. It starts after
+    /// a short wait, so nobody can buy it once a panic has begun.
+    /// Calling again with the same amount makes it last `secs` longer.
+    pub fn cover(env: Env, who: Address, pool: Address, amount: i128, secs: u64) -> Cover {
+        who.require_auth();
+        let mut m = member(&env, &pool);
+        need(&env, m.stage == Stage::Open && m.ends_at == 0, Error::WrongStage);
+        let most = m.terms.limit * MAX_PERSON_BPS / BPS;
+        need(&env, amount >= MIN_COVER && amount <= most, Error::BadAmount);
+        need(&env, secs >= DAY && secs <= MAX_COVER, Error::BadAmount);
+        let r = reserve(&env, &pool);
+        let calm = r.borrowed() * ONE_7 < r.supplied() * m.terms.trigger_pct;
+        need(&env, calm && health_of(&env, &pool, &m, &r) == Health::Ok, Error::Refused);
+
+        settle_unearned(&env);
+        let t = now(&env);
+        let key = Key::Cover(pool.clone(), who.clone());
+        let c = match read::<Cover>(&env, &key) {
+            Some(old) if t < old.ends_at => {
+                need(&env, amount == old.amount, Error::AlreadyCovered);
+                let ends_at = old.ends_at + secs;
+                need(&env, ends_at - t <= MAX_COVER, Error::BadAmount);
+                Cover { ends_at, ..old }
+            }
+            old => {
+                promise(&env, &mut m, -old.map_or(0, |c| c.amount));
+                // Only promise cash that is really here and not promised yet.
+                need(&env, amount <= free_cash(&env), Error::NotEnoughCash);
+                promise(&env, &mut m, amount);
+                let (low, _) = fund_value(&env);
+                let held = m.promised + m.principal;
+                need(&env, held <= m.terms.limit, Error::Full);
+                need(&env, held <= low * MAX_SHARE_BPS / BPS, Error::Full);
+                let starts_at = t + cover_wait(&env);
+                Cover { amount, starts_at, ends_at: starts_at + secs }
+            }
+        };
+        let price = cover_price(&m, amount, secs);
+        pull(&env, &who, price);
+        let mut u = unearned(&env);
+        u = Unearned { left: u.left + price, at: t, ends_at: u.ends_at.max(c.ends_at) };
+        env.storage().instance().set(&Key::Unearned, &u);
+        put(&env, &key, &c);
+        save(&env, &pool, &m);
+        Covered { who, pool, amount, ends_at: c.ends_at }.publish(&env);
+        c
+    }
+
+    /// Give up your cover early, without a refund. Once it has run out, anyone
+    /// can do this, which frees the cash that was set aside.
+    pub fn end_cover(env: Env, who: Address, pool: Address) {
+        let key = Key::Cover(pool.clone(), who.clone());
+        let c: Cover =
+            read(&env, &key).unwrap_or_else(|| panic_with_error!(&env, Error::NotCovered));
+        if now(&env) < c.ends_at {
+            who.require_auth();
+        }
+        let mut m = member(&env, &pool);
+        promise(&env, &mut m, -c.amount);
+        save(&env, &pool, &m);
+        env.storage().persistent().remove(&key);
+    }
+
+    /// What `cover` would cost.
+    pub fn price(env: Env, pool: Address, amount: i128, secs: u64) -> i128 {
+        cover_price(&member(&env, &pool), amount, secs)
+    }
+
+    pub fn get_cover(env: Env, who: Address, pool: Address) -> Option<Cover> {
+        read(&env, &Key::Cover(pool, who))
+    }
+
+    /// Cash set aside for everyone who bought cover. Never more than the cash
+    /// on hand.
+    pub fn promised(env: Env) -> i128 {
+        promised(&env)
+    }
+
+    /// Prepaid cover fees that aren't the fund's yet.
+    pub fn unearned(env: Env) -> i128 {
+        unearned(&env).left
     }
 
     // ---------------------------------------------------------------- help
@@ -413,6 +560,7 @@ impl Lifeline {
 
     /// Withdraw your own deposit from a pool, with Lifeline filling the gap
     /// in the same transaction. Returns how much Lifeline added.
+    /// In an open pool this uses your own cover, and only when it's needed.
     /// Works for deposits that aren't being used as collateral.
     pub fn withdraw_with_help(env: Env, user: Address, pool: Address, amount: i128) -> i128 {
         user.require_auth();
@@ -427,7 +575,11 @@ impl Lifeline {
             .unwrap_or(0);
         let real = amount.min(r.value_of(theirs));
         need(&env, real > 0, Error::NothingToTake);
-        let added = add_cash(&env, &pool, &mut m, real);
+        let added = if m.stage == Stage::Open {
+            use_cover(&env, &pool, &mut m, &r, &user, real)
+        } else {
+            add_cash(&env, &pool, &mut m, real)
+        };
         save(&env, &pool, &m);
         // Pass on the amount they signed for, not `real`. That one grows with
         // interest every second, so their signature would no longer match.
@@ -537,6 +689,8 @@ impl Lifeline {
 /// Deposit enough into `pool` that, after `leaving` is withdrawn, it is back
 /// at the target. Does nothing if the pool has enough cash already.
 fn add_cash(env: &Env, pool: &Address, m: &mut Member, leaving: i128) -> i128 {
+    // Cash in an open pool is only for the savers who bought cover.
+    need(env, m.stage != Stage::Open, Error::WrongStage);
     settle_fees(env, m);
     let r = reserve(env, pool);
     let left = r.supplied() - leaving;
@@ -552,12 +706,55 @@ fn add_cash(env: &Env, pool: &Address, m: &mut Member, leaving: i128) -> i128 {
     let amount = wanted
         .min(m.terms.limit - m.principal - m.covered)
         .min(fund_cap)
-        .min(idle(env))
+        .min(free_cash(env))
         .min(r.config.supply_cap - r.supplied());
     if amount <= 0 {
         return 0;
     }
+    put_in(env, pool, m, &r, amount);
+    amount
+}
 
+/// Fill the gap for one saver who bought cover: exactly what the pool can't
+/// pay them itself, up to their own limit.
+fn use_cover(
+    env: &Env,
+    pool: &Address,
+    m: &mut Member,
+    r: &Reserve,
+    who: &Address,
+    leaving: i128,
+) -> i128 {
+    // Blend refuses to be lent out completely, so a sliver has to stay behind.
+    let must_stay = ceil_div(r.borrowed() * ONE_7, ONE_7 - 2);
+    let cash = r.supplied() - must_stay;
+    if leaving <= cash {
+        return 0;
+    }
+    let gap = leaving - cash + ROUNDING;
+    let key = Key::Cover(pool.clone(), who.clone());
+    let Some(mut c) = read::<Cover>(env, &key) else {
+        panic_with_error!(env, Error::NotCovered)
+    };
+    let t = now(env);
+    need(env, t >= c.starts_at && t < c.ends_at, Error::NotCovered);
+    need(env, gap <= c.amount, Error::CoverTooSmall);
+    need(env, health_of(env, pool, m, r) == Health::Ok, Error::Refused);
+    need(env, gap <= r.config.supply_cap - r.supplied(), Error::Refused);
+    c.amount -= gap;
+    promise(env, m, -gap);
+    if c.amount == 0 {
+        env.storage().persistent().remove(&key);
+    } else {
+        put(env, &key, &c);
+    }
+    put_in(env, pool, m, r, gap);
+    CoverUsed { who: who.clone(), pool: pool.clone(), amount: gap }.publish(env);
+    gap
+}
+
+/// Move the fund's cash into a pool, as an ordinary deposit.
+fn put_in(env: &Env, pool: &Address, m: &mut Member, r: &Reserve, amount: i128) {
     let me = env.current_contract_address();
     let cash = config(env).cash;
     // Blend pulls the cash from us, so approve exactly that one transfer.
@@ -581,19 +778,22 @@ fn add_cash(env: &Env, pool: &Address, m: &mut Member, leaving: i128) -> i128 {
     m.principal += amount;
     add_idle(env, -amount);
     Helped { pool: pool.clone(), amount, total_out: m.principal }.publish(env);
-    amount
 }
 
 /// Checks what the chain can show. It can't prove that a pool is solvent.
 fn health_of(env: &Env, pool: &Address, m: &Member, r: &Reserve) -> Health {
-    if m.stage != Stage::Joined || now(env) < m.active_from || ended(env, m) {
-        return Health::NotActive;
-    }
-    if m.fees == 0 {
-        return Health::FeesEmpty;
-    }
-    if overdue(env, m) || m.covered > 0 {
-        return Health::Overdue;
+    // Savers in an open pool paid upfront and their cash is set aside, so
+    // neither the end of sales nor someone else's late money cancels it.
+    if m.stage != Stage::Open {
+        if m.stage != Stage::Joined || now(env) < m.active_from || ended(env, m) {
+            return Health::NotActive;
+        }
+        if m.fees == 0 {
+            return Health::FeesEmpty;
+        }
+        if overdue(env, m) || m.covered > 0 {
+            return Health::Overdue;
+        }
     }
     let blend = PoolClient::new(env, pool);
     let cfg = blend.get_config();
@@ -675,6 +875,59 @@ fn use_pledge(env: &Env, pool: &Address, m: &mut Member) -> i128 {
     paid
 }
 
+// ------------------------------------------------------------------ promises
+
+/// Change how much cash is set aside for savers in this pool.
+fn promise(env: &Env, m: &mut Member, delta: i128) {
+    m.promised += delta;
+    env.storage().instance().set(&Key::Promised, &(promised(env) + delta));
+}
+
+fn promised(env: &Env) -> i128 {
+    env.storage().instance().get(&Key::Promised).unwrap_or(0)
+}
+
+/// Cash nobody has been promised.
+fn free_cash(env: &Env) -> i128 {
+    idle(env) - promised(env)
+}
+
+/// A fifth of the notice backers give.
+fn cover_wait(env: &Env) -> u64 {
+    config(env).notice_secs / 5
+}
+
+fn cover_price(m: &Member, amount: i128, secs: u64) -> i128 {
+    ceil_div(amount * m.terms.standby_bps as i128 * secs as i128, YEAR * BPS)
+}
+
+fn unearned(env: &Env) -> Unearned {
+    let none = Unearned { left: 0, at: now(env), ends_at: 0 };
+    env.storage().instance().get(&Key::Unearned).unwrap_or(none)
+}
+
+/// Move the part of the prepaid fees that time has earned into the fund.
+fn settle_unearned(env: &Env) {
+    let mut u = unearned(env);
+    let t = now(env);
+    if u.left == 0 || t <= u.at {
+        return;
+    }
+    let earned = if t >= u.ends_at {
+        u.left
+    } else {
+        u.left * (t - u.at) as i128 / (u.ends_at - u.at) as i128
+    };
+    if earned == 0 {
+        // Too little time has passed. Keep counting.
+        return;
+    }
+    u.left -= earned;
+    u.at = t;
+    env.storage().instance().set(&Key::Unearned, &u);
+    add_idle(env, earned);
+}
+
 // --------------------------------------------------------- value of the fund
 
 /// (cautious value, full value). People leaving get the cautious one, people
@@ -746,6 +999,7 @@ fn settle_fees_only(env: &Env, m: &mut Member) -> i128 {
 }
 
 fn settle_all_fees(env: &Env) {
+    settle_unearned(env);
     for pool in members(env).iter() {
         let mut m = member(env, &pool);
         settle_fees(env, &mut m);
@@ -753,9 +1007,54 @@ fn settle_all_fees(env: &Env) {
     }
 }
 
-fn check_terms(env: &Env, t: &Terms) {
+/// Only pools from Blend's factory, with a second feed that isn't their own.
+fn check_pool(env: &Env, cfg: &Config, pool: &Address, second_feed: &Address) {
+    need(env, FactoryClient::new(env, &cfg.factory).is_pool(pool), Error::NotBlendPool);
+    // A second feed that is the pool's own feed would check nothing.
+    let blend = PoolClient::new(env, pool);
+    need(env, blend.get_config().oracle != *second_feed, Error::BadTerms);
+    need(env, blend.get_reserve_list().len() <= MAX_ASSETS, Error::BadTerms);
+    if let Some(old) = read::<Member>(env, &Key::Member(pool.clone())) {
+        need(env, old.stage == Stage::Invited, Error::AlreadyMember);
+    }
+}
+
+fn new_member(
+    sponsor: Address,
+    insurance: Address,
+    second_feed: Address,
+    terms: Terms,
+    stage: Stage,
+) -> Member {
+    Member {
+        sponsor,
+        insurance,
+        second_feed,
+        terms,
+        stage,
+        active_from: 0,
+        ends_at: 0,
+        pledge: 0,
+        fees: 0,
+        fees_at: 0,
+        principal: 0,
+        covered: 0,
+        pool_shares: 0,
+        due: 0,
+        promised: 0,
+    }
+}
+
+fn add_member(env: &Env, pool: &Address) {
+    let mut list = members(env);
+    need(env, list.len() < MAX_MEMBERS, Error::Full);
+    list.push_back(pool.clone());
+    set_members(env, &list);
+}
+
+fn check_terms(env: &Env, t: &Terms, min_pledge_bps: i128) {
     let ok = t.limit > 0
-        && t.pledge * BPS >= t.limit * MIN_PLEDGE_BPS
+        && t.pledge * BPS >= t.limit * min_pledge_bps
         && t.pledge <= t.limit
         && t.target_pct >= ONE_7 / 2
         && t.trigger_pct > t.target_pct

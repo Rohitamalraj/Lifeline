@@ -62,6 +62,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<Happened[] | null>(null), [offline, setOffline] = useState(false)
   const [who, setWho] = useState<Signer | null>(null), [kind, setKind] = useState<Kind | null>(null)
   const [job, setJob] = useState<Job | null>(null), [panel, setPanel] = useState(false)
+  // `running` stops a second click at once. `active` is the same thing for the screen.
+  const [active, setActive] = useState(false)
   const running = useRef(false), asked = useRef(0), current = useRef<string | null>(null)
 
   const refresh = useCallback(async () => {
@@ -94,7 +96,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   /** One action at a time, so nobody pays twice by clicking twice. */
   const perform = async (label: string, work: (say: (t: string) => void) => Promise<Done>) => {
     if (running.current) return false
-    running.current = true
+    running.current = true; setActive(true)
     const say = (text: string) => setJob({ label, state: 'working', text })
     say('Waiting for Stellar testnet')
     let ok = false
@@ -106,8 +108,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       setJob({ label, state: 'failed', text: e instanceof Plain ? e.message : explain(e) })
     }
     await refresh()
-    running.current = false
-    setJob((j) => j && { ...j })
+    running.current = false; setActive(false)
     return ok
   }
 
@@ -149,7 +150,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx value={{
-      market, readAt, events, offline, who, kind, address: who?.publicKey() ?? null, job, busy: job?.state === 'working' || running.current,
+      market, readAt, events, offline, who, kind, address: who?.publicKey() ?? null, job, busy: active,
       panel, setPanel, useTest, useFreighter, signOut, act, dismiss: () => setJob(null),
     }}>{children}</Ctx>
   )
